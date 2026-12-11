@@ -174,6 +174,8 @@ describe('maps', () => {
   it('built-in maps are valid; Classic keeps 6s and 8s apart', () => {
     for (const m of BUILTIN_MAPS) for (const p of Object.values(PACKS)) expect(validateMap(m, p).errors).toEqual([]);
     expect(validateMap(classic, PACKS.base).warnings).toEqual([]);
+    const noGrain = { ...classic, hexes: classic.hexes.map((h) => (h.terrain === 'farmland' ? { ...h, terrain: 'meadow' } : h)) };
+    expect(validateMap(noGrain, PACKS.base).warnings.join()).toMatch(/No hex produces Grain/);
     expect(BUILTIN_MAPS[2].hexes.length).toBe(31);
     expect(BUILTIN_MAPS[2].harbors.length).toBe(11);
   });

@@ -16,7 +16,7 @@ export function DiscardDialog({ G, me, pk, moves }: Common) {
     <Modal opened={need > 0} onClose={() => {}} withCloseButton={false} title={<b>Discard {need} cards</b>} centered>
       <Stack>
         <Text size="sm">A 7 was rolled and you hold more than {pk.rules.discardLimit} cards. Pick {need} to give back to the bank.</Text>
-        <BundlePicker value={b} onChange={setB} resources={pk.resources} max={G.players[me].hand ?? {}} total={need} />
+        <BundlePicker value={b} onChange={setB} resources={pk.resources} max={G.players[me]?.hand ?? {}} total={need} />
         <Button disabled={sumOf(b) !== need} onClick={() => moves.discard(strip(b))}>Discard ({sumOf(b)}/{need})</Button>
       </Stack>
     </Modal>
@@ -80,7 +80,7 @@ export function DevPlayDialog({ card, onClose, G, me, pk, moves, nameOf }: Commo
 
 export function BankDialog({ opened, onClose, G, me, pk, moves }: Common & { opened: boolean; onClose: () => void }) {
   const ratios = harborRatios(G, me);
-  const hand = G.players[me].hand ?? {};
+  const hand = G.players[me]?.hand ?? {};
   const [give, setGive] = useState<string | null>(null);
   const [get, setGet] = useState<string | null>(null);
   return (
@@ -125,7 +125,7 @@ export function ComposeDialog({ opened, onClose, title, initial, onSubmit, G, me
     <Modal opened={opened} onClose={onClose} title={<b>{title}</b>} centered size="lg">
       <Stack>
         <Group grow align="flex-start">
-          <Stack gap={4}><Text fw={600} size="sm">You give</Text><BundlePicker value={give} onChange={setGive} resources={pk.resources} max={G.players[me].hand ?? {}} /></Stack>
+          <Stack gap={4}><Text fw={600} size="sm">You give</Text><BundlePicker value={give} onChange={setGive} resources={pk.resources} max={G.players[me]?.hand ?? {}} /></Stack>
           <Stack gap={4}><Text fw={600} size="sm">You get</Text><BundlePicker value={want} onChange={setWant} resources={pk.resources} /></Stack>
         </Group>
         {overlap && <Text size="sm" c="red">Don't give and ask for the same resource.</Text>}
@@ -137,9 +137,9 @@ export function ComposeDialog({ opened, onClose, title, initial, onSubmit, G, me
 
 export function TradeBox({ G, me, pk, moves, nameOf, onCounter }: Common & { onCounter: () => void }) {
   const t = G.trade;
-  if (!t) return null;
+  if (!t || !G.players[me]) return null; // spectators don't trade
   const active = G.turn === me;
-  const hand = G.players[me].hand ?? {};
+  const hand = G.players[me]?.hand ?? {};
   if (active) {
     return (
       <div className="trade-box">

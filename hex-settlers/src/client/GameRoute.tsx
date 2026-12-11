@@ -31,7 +31,9 @@ function useGameClient(matchID: string, seat: Seat) {
     });
     c.start();
     ref.current = c;
-    return () => { unsub(); c.stop(); };
+    // The free host sleeps after 15 min without inbound HTTP requests; open sockets may not count.
+    const keepAwake = setInterval(() => fetch(`${SERVER}/games`).catch(() => {}), 5 * 60 * 1000);
+    return () => { unsub(); c.stop(); clearInterval(keepAwake); };
   }, [matchID, seat.playerID, seat.credentials]);
   return { G, players, connected, moves: ref.current?.moves as Record<string, (...a: unknown[]) => void> | undefined };
 }

@@ -18,6 +18,7 @@ export function validateMap(map: unknown, pack: Pack): Validation {
   }
   if (typeof m.name !== 'string' || m.name.length > 60) errors.push('Map needs a name (up to 60 characters)');
   if (m.hexes.length === 0) errors.push('The map has no land');
+  if (m.hexes.length > 0 && m.hexes.length < 7) warnings.push('Very small map: 3–4 players may run out of room during setup');
   if (m.hexes.length > MAX_HEXES) errors.push(`At most ${MAX_HEXES} hexes`);
   const terrains = new Map(pack.terrains.map((t) => [t.id, t]));
   const resources = new Set(pack.resources.map((r) => r.id));
@@ -78,6 +79,12 @@ export function validateMap(map: unknown, pack: Pack): Validation {
       if (o && (o.number === 6 || o.number === 8) && hexId(h.q, h.r) < hexId(o.q, o.r))
         warnings.push(`6/8 next to each other at ${hexId(h.q, h.r)} and ${hexId(o.q, o.r)}`);
     }
+  }
+  // a resource nothing produces makes some pieces unbuildable
+  if (land.size && ![...land.values()].some((h) => h.terrain === 'random')) {
+    const made = new Set([...land.values()].map((h) => terrains.get(h.terrain)?.produces).filter(Boolean));
+    const needed = new Set(Object.values(pack.pieces).flatMap((pc) => Object.keys(pc.cost)));
+    for (const r of pack.resources) if (needed.has(r.id) && !made.has(r.id)) warnings.push(`No hex produces ${r.name}, so some pieces can only be built by trading`);
   }
   if (m.pool) {
     const p = m.pool;

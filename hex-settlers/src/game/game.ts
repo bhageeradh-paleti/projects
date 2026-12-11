@@ -172,8 +172,8 @@ function forceAdvance(G: GameState, t: PID, random: Random) {
   for (let i = 0; i < 20 && !G.winner; i++) {
     if (G.pendingDiscard[t]) { randomDiscard(G, t, random); continue; }
     if (G.turn !== t) return;
-    if (G.step === 'place-village') doSetupVillage(G, t, pick(legalSetupVillages(G), random));
-    else if (G.step === 'place-road') doSetupRoad(G, t, pick(legalSetupRoads(G), random));
+    if (G.step === 'place-village') { const v = legalSetupVillages(G); if (!v.length) return; doSetupVillage(G, t, pick(v, random)); }
+    else if (G.step === 'place-road') { const e = legalSetupRoads(G); if (!e.length) return; doSetupRoad(G, t, pick(e, random)); }
     else if (G.step === 'roll') doRoll(G, random);
     else if (G.step === 'robber') {
       const hex = pick(robberHexes(G), random);
@@ -381,7 +381,9 @@ export const moves = {
     doEndTurn(G);
   },
 
-  /** Creator unblocks the game for a player who has dropped out. */
+  /** Creator unblocks the game for a player who has dropped out.
+   * shortcut: the server can't see connection status inside a move, so it trusts the creator
+   * (the UI only offers this after 60 s offline); check matchData in a custom server route if that's abused. */
   autoplay({ G, playerID, random }: MoveCtx, target: PID) {
     if (playerID !== '0' || target === '0' || !G.order.includes(target) || G.winner || G.step === 'lobby') return INVALID_MOVE;
     forceAdvance(G, target, random);

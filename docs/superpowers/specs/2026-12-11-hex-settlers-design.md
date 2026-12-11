@@ -1,5 +1,7 @@
 # Hex Settlers — design
 
+**Status:** approved by the owner ("proceed with your best judgement") and implemented in `hex-settlers/`.
+
 Working title. An original online board game with hex-trading-and-building mechanics
 (hex board, dice-driven resource production, roads/settlements/cities, trading,
 development cards). Own name, own art; no third-party branding or artwork.
@@ -123,6 +125,9 @@ A pack is a TypeScript module exporting one plain object, shared by client and s
 - Rules code reads resources, costs, limits, and the deck from the pack. Adding a resource
   means adding it to `resources` and a terrain that produces it; the hand, bank, trade dialogs,
   and costs card update automatically.
+- **Scope (decided):** option 1 of three. Packs can add resources and terrains, re-price or rename
+  the three piece types, change rule numbers, and add one-shot cards. Lasting or reactive cards
+  (an event-hook engine) and brand-new piece types are out of scope for v1.
 - Packs are picked when a game is created. Custom packs are written as code in the repo and
   redeployed. Uploading code through the browser is excluded on purpose because it would
   run untrusted code on the server.
@@ -239,6 +244,18 @@ cells. The editor shows the pool it will use.
   15 min with no inbound traffic. Open websocket connections should keep it awake during play;
   check this at deploy, and fall back to a client heartbeat ping if they don't. The README covers
   deploying, running locally (`npm run dev` starts the client and server), and the cold-start note.
+
+## Implementation notes (builder's calls)
+
+- The game keeps its own step machine in G, with boardgame.io's `activePlayers: ALL` and every
+  move `client: false`. This lets several players act at once (discards, trade replies) without
+  managing stages, and every move is validated only on the server.
+- Seat `0` is the creator: it presses Start (choosing who's seated) and can auto-play absent seats.
+  The server can't see connection status inside a move, so auto-play trusts the creator; the UI only
+  offers it after 60 s offline.
+- Players who take a seat after an early start become spectators.
+- Map validation also warns when no hex produces a resource that a piece costs.
+- The client pings the server every 5 minutes while a game is open, to keep the free host awake.
 
 ## Left to the builder
 

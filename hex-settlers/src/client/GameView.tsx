@@ -26,6 +26,7 @@ function beep() {
     o.frequency.value = 660;
     g.gain.setValueAtTime(0.15, ctx.currentTime);
     g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
+    o.onended = () => ctx.close(); // browsers cap open AudioContexts
     o.start(); o.stop(ctx.currentTime + 0.35);
   } catch { /* no audio available */ }
 }
@@ -193,7 +194,7 @@ export function GameView({ G, me, seat, matchID, players, connected, moves, onLe
       </main>
 
       <footer className="hand">
-        <Group gap="md" wrap="wrap">
+        {!me_ ? <Text c="dimmed">You're watching: this game started before you took a seat.</Text> : <Group gap="md" wrap="wrap">
           <Text fw={600} size="sm">Your hand</Text>
           {pk.resources.map((r) => (
             <Tooltip key={r.id} label={r.name}>
@@ -213,7 +214,7 @@ export function GameView({ G, me, seat, matchID, players, connected, moves, onLe
               </Tooltip>
             );
           })}
-        </Group>
+        </Group>}
       </footer>
 
       <aside className="side">
