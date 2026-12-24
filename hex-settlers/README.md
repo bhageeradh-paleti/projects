@@ -1,8 +1,8 @@
 # Hex Settlers
 
-An online board game for 2–4 friends, each playing on their own device: a hex island, dice-driven resource production, roads, villages and towns, trading, and development cards. Built on [boardgame.io](https://boardgame.io) (MIT) with a React client. One small Node server runs the game and serves the web page.
+An online board game for 2–8 friends, each playing on their own device: a hex island, dice-driven resource production, roads, villages and towns, trading, and development cards. Built on [boardgame.io](https://boardgame.io) (MIT) with a React client. One small Node server runs the game and serves the web page.
 
-Includes a **map editor**, three built-in maps, and **content packs** for adding your own resources and cards. The tiles, cards and sounds are all made in code for this game, and any picture can be swapped for an image file.
+Includes a **map editor**, four built-in maps, and **content packs** for adding your own resources and cards. The tiles, cards and sounds are all made in code for this game, and any picture can be swapped for an image file.
 
 ## Run it locally
 
@@ -27,12 +27,30 @@ Things to know about the free tier:
 
 ## Playing
 
-- **Create game**: pick a pack, a map, the number of players and the points needed to win. You get a link to share.
+- **Create game**: pick a pack, a map, the number of players, the points needed to win and any house rules. You get a link to share.
 - Friends open the link, type a name and take a seat. The creator starts the game, either when everyone has joined or early with 2+ players.
 - **Rejoin link** (under *Invite & rejoin links*): opens your seat on another device or after clearing your browser. Keep it private.
 - If a player drops out for more than 60 seconds, the creator gets an **Auto-play** button. It skips that player's turn and handles their discards and bandit moves at random until they return.
 
-Rules: snake-order setup, production on dice rolls (with the bank-shortage rule), discarding half on a 7 if you hold more than 7 cards, the Bandit, 4:1 bank trades, 3:1 and 2:1 harbors, player trades with counter-offers, development cards (one per turn, not on the turn you bought it), Great Road (5+) and Bandit Chief (3+ Bandit cards) worth 2 points each. You can only win on your own turn.
+Rules: snake-order setup, production on dice rolls (with the bank-shortage rule), discarding half on a 7 if you hold more than 7 cards (or the limit you choose), the Bandit, 4:1 bank trades, 3:1 and 2:1 harbors, player trades with counter-offers, development cards (one per turn, not on the turn you bought it), Great Road (5+) and Bandit Chief (3+ Bandit cards) worth 2 points each. You can only win on your own turn.
+
+### 5 to 8 players
+
+- The map picker moves to **Big Island** (31 hexes) for 5–6 players and **Grand Island** (44) for 7–8. Any map works if it has room for everyone to get through setup: at least 8 corners per player, less 3. The editor shows how many players a map holds, and the server refuses more.
+- The bank and the card deck grow by a quarter for 5–6 players and by half for 7–8.
+- **Build between turns** is on: during someone else's turn, tap *Build after this turn* to build or buy a card as soon as it ends, without trading or playing cards. Players who didn't ask, or can't afford anything, are skipped.
+
+### House rules
+
+| Rule | Standard | What it does |
+|---|---|---|
+| Time per turn | no limit | When time runs out, the server ends the turn. A 7 gives the players who discard, and then the roller, a fresh clock. Building between turns gets 30 seconds. Setup is never timed. |
+| Discard limit | 7 | The hand size above which a 7 costs you half |
+| Quiet start | off | 7s are rolled again in the first 1–3 rounds |
+| The Bandit spares beginners | off | It can't go next to players with 2 points or fewer. If every hex is next to one, it can go anywhere but can't steal from them. |
+| Build between turns | on for 5+ players | See above |
+
+They are set when the game is created, checked by the server (`validRules` in `rules.ts`), and listed in the waiting room and under *Building costs and rules*.
 
 ## Custom content (packs)
 

@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Badge, Button, CopyButton, Group, Popover, ScrollArea, Stack, Text, Title, Tooltip } from '@mantine/core';
 import {
-  cantBuild, harborRatios, legalRoads, legalSetupRoads, legalSetupVillages, legalTowns, legalVillages, pack, publicVP,
-  robberHexes, robberVictims,
+  cantBuild, harborRatios, houseLines, legalRoads, legalSetupRoads, legalSetupVillages, legalTowns, legalVillages, pack, publicVP,
+  robberHexes, robberVictims, SPARED_VP, stepSeconds,
 } from '../game/rules';
 import type { Bundle, DevCardDef, GameState, LogEntry, PID, PieceRole } from '../game/types';
 import { gameLink, lobby, navigate, rejoinLink, type Seat } from './api';
@@ -72,9 +72,12 @@ export function GameView({ G: live, me, seat, matchID, players, connected, moves
       else if (!k || k === 'robber' || k === 'play' || k === 'trade') say(e.pid === undefined ? e.text : `${nameOf(e.pid)} ${lineOf(e)}`, e.pid);
     }
     if (G.winner && !prev.winner) banner(G.winner === me ? 'You win!' : `${nameOf(G.winner)} wins!`, G.winner);
-    else if (!G.winner && (G.turn !== prev.turn || prev.step === 'lobby') && G.step !== 'lobby') {
-      banner(myTurn ? 'Your turn' : `${nameOf(G.turn)}'s turn`, G.turn);
-      if (myTurn) { play('turn'); if (calm()) say('Your turn', me); }
+    else if (!G.winner && (G.turn !== prev.turn || (prev.step === 'build' && G.step !== 'build') || prev.step === 'lobby') && G.step !== 'lobby') {
+      const building = G.step === 'build';
+      const mine = building ? 'Build now' : 'Your turn';
+      banner(myTurn ? mine : building ? `${nameOf(G.turn)} is building` : `${nameOf(G.turn)}'s turn`, G.turn);
+      if (myTurn) { play('turn'); if (calm()) say(mine, me); }
+      else if (prev.builders.includes(me) && !G.builders.includes(me)) say("There was nothing you could build, so you were skipped", me);
     }
   }, [G]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -95,7 +98,7 @@ export function GameView({ G: live, me, seat, matchID, players, connected, moves
     if (G.step === 'place-village') return { vertices: legalSetupVillages(G) };
     if (G.step === 'place-road') return { edges: legalSetupRoads(G) };
     if (G.step === 'robber') return { hexes: robberHexes(G) };
-    if (G.step !== 'main' && G.step !== 'roll') return {};
+    if (G.step !== 'main' && G.step !== 'roll' && G.step !== 'build') return {};
     if ((mode === 'road' || G.freeRoads > 0) && !cantBuild(G, me, 'road')) return { edges: legalRoads(G, me) };
     if (mode === 'village' && !cantBuild(G, me, 'village')) return { vertices: legalVillages(G, me) };
     if (mode === 'town' && !cantBuild(G, me, 'town')) return { vertices: legalTowns(G, me) };
@@ -130,8 +133,9 @@ export function GameView({ G: live, me, seat, matchID, players, connected, moves
       case 'place-road': return myTurn ? 'Place a road next to your new village' : `${who} is placing a road`;
       case 'roll': return myTurn ? 'Roll the dice (you may play a card first)' : `${who} is about to roll`;
       case 'discard': return G.pendingDiscard[me] ? `Discard ${G.pendingDiscard[me]} cards` : `Waiting for ${Object.keys(G.pendingDiscard).map(nameOf).join(', ')} to discard`;
-      case 'robber': return myTurn ? `Move the ${pk.robberName}: pick a hex` : `${who} is moving the ${pk.robberName}`;
+      case 'robber': return myTurn ? `Move the ${pk.robberName}: pick a hex${G.house.sparingBandit ? ` (not next to anyone with ${SPARED_VP} points or fewer)` : ''}` : `${who} is moving the ${pk.robberName}`;
       case 'main': return myTurn ? (G.freeRoads ? `Place ${G.freeRoads} free road${G.freeRoads > 1 ? 's' : ''}` : 'Build, trade or end your turn') : `${who}'s turn`;
+      case 'build': return myTurn ? 'Build or buy a card before the next turn' : `${who} is building between turns`;
       case 'over': return `${nameOf(G.winner!)} wins!`;
       default: return '';
     }
@@ -151,7 +155,7 @@ export function GameView({ G: live, me, seat, matchID, players, connected, moves
     </Tooltip>
   );
   const buildAct = (role: PieceRole) => act(role, pk.pieces[role].name, cantBuild(G, me, role), `Cost: ${cost(pk.pieces[role].cost)}`, () => setMode(mode === role ? null : role));
-  const notMain = !myTurn ? 'Not your turn' : G.step === 'roll' ? 'Roll first' : G.step !== 'main' ? 'Not now' : null;
+  const notMain = !myTurn ? 'Not your turn' : G.step === 'build' ? 'Only building between turns' : G.step === 'roll' ? 'Roll first' : G.step !== 'main' ? 'Not now' : null;
 
   // group my dev cards
   const myCards = (me_?.dev ?? []).reduce<Record<string, { n: number; fresh: number }>>((acc, c) => {
@@ -170,11 +174,12 @@ export function GameView({ G: live, me, seat, matchID, players, connected, moves
   };
   const stack = (n: number) => (n > 2 ? 's3' : n > 1 ? 's2' : n > 0 ? '' : 'none');
   const inPlay = G.step !== 'place-village' && G.step !== 'place-road';
-  const canGo = myTurn && !rolling && (G.step === 'roll' || G.step === 'main');
+  const canGo = myTurn && !rolling && (G.step === 'roll' || G.step === 'main' || G.step === 'build');
+  const asked = G.builders.includes(me);
 
   return (
     <div className="game">
-      <header className="players">
+      <header className={`players ${G.order.length > 4 ? 'many' : ''}`} style={{ ['--cols' as string]: Math.ceil(G.order.length / 2) }}>
         {G.order.map((p) => {
           const pl = G.players[p];
           const offline = players.some((x) => String(x.id) === p && !x.isConnected);
@@ -183,22 +188,24 @@ export function GameView({ G: live, me, seat, matchID, players, connected, moves
               <div className="badge">
                 <svg width="40" height="40" viewBox="0 0 40 40" aria-hidden>
                   <circle className="ring" cx="20" cy="20" r="18" />
-                  {G.turn === p && G.step !== 'over' && <circle key={`${G.turnNo}.${G.setupIndex}`} className="ring time" cx="20" cy="20" r="18" />}
+                  {G.turn === p && G.step !== 'over' && <TurnRing key={G.deadline ?? `${G.turnNo}.${G.setupIndex}.${G.step === 'build'}`} G={G} />}
                   <circle cx="20" cy="20" r="13.5" fill={player(p).color} stroke="var(--outline)" strokeWidth="1.5" />
                   <Mark pid={p} x={20} y={20} scale={1.7} />
                 </svg>
               </div>
               <div className="player-main">
-                <div className="player-name">{nameOf(p)}{p === me && ' (you)'}</div>
+                <div className="player-name">
+                  <span>{nameOf(p)}{p === me && ' (you)'}</span>
+                  {G.longestRoad.holder === p && <Tooltip label={`${pk.awards.road} (${G.longestRoad.length})`}><i><Icon id="longestRoad" size={20} /></i></Tooltip>}
+                  {G.largestArmy.holder === p && <Tooltip label={`${pk.awards.army} (${G.largestArmy.size})`}><i><Icon id="largestArmy" size={20} /></i></Tooltip>}
+                </div>
                 <div className="player-stats">
                   <Tooltip label="Victory points"><span><Icon id="star" size={16} /><b>{publicVP(G, p) + (p === me || G.winner ? pl.hiddenVP : 0)}</b></span></Tooltip>
                   <Tooltip label="Resource cards"><span><Icon id="cards" size={18} />{pl.handCount}</span></Tooltip>
                   <Tooltip label="Development cards"><span><Icon id="dev" size={18} />{pl.devCount}</span></Tooltip>
                   <Tooltip label={`${pk.devCards.find((c) => c.army)?.name ?? 'Army'} cards played`}><span><Icon id="bandit" size={18} />{pl.knights}</span></Tooltip>
-                  {G.longestRoad.holder === p && <Tooltip label={`${pk.awards.road} (${G.longestRoad.length})`}><span><Icon id="longestRoad" size={22} /></span></Tooltip>}
-                  {G.largestArmy.holder === p && <Tooltip label={`${pk.awards.army} (${G.largestArmy.size})`}><span><Icon id="largestArmy" size={22} /></span></Tooltip>}
                 </div>
-                {G.pendingDiscard[p] ? <div className="player-note">discarding {G.pendingDiscard[p]}</div> : offline ? <div className="player-note">offline</div> : null}
+                {G.pendingDiscard[p] ? <div className="player-note">discarding {G.pendingDiscard[p]}</div> : offline ? <div className="player-note">offline</div> : G.builders.includes(p) ? <div className="player-note">will build</div> : null}
               </div>
               {offline && me === '0' && p !== '0' && offlineFor(p) > 60 && G.step !== 'over' && (
                 <Button size="compact-sm" variant="light" onClick={() => moves.autoplay(p)}>Auto-play</Button>
@@ -248,20 +255,24 @@ export function GameView({ G: live, me, seat, matchID, players, connected, moves
       </footer>
 
       <aside className="side">
-        <div className={`status ${myTurn ? 'mine' : ''}`} style={{ ['--c' as string]: player(G.turn).color }} aria-live="polite"><Dot pid={G.turn} size={24} />{status}</div>
+        <div className={`status ${myTurn ? 'mine' : ''}`} style={{ ['--c' as string]: player(G.turn).color }} aria-live="polite"><Dot pid={G.turn} size={24} /><span>{status}</span>{live.deadline && <Clock G={live} me={me} moves={moves} />}</div>
 
         {inPlay && (
           <div className="controls">
             <Dice G={live} me={me} rolling={rolling} />
-            {G.step !== 'over' && (
+            {G.step === 'over' ? null : !myTurn && me_ && G.house.buildBetween ? (
+              <button className="go ask" aria-pressed={asked} disabled={G.step === 'build'} onClick={() => moves.askToBuild(!asked)}>
+                {asked ? 'You build next. Tap to cancel' : 'Build after this turn'}
+              </button>
+            ) : (
               <button className="go" disabled={!canGo} onClick={() => (G.step === 'roll' ? moves.roll() : moves.endTurn())}>
-                {G.step === 'main' || !myTurn ? 'End turn' : 'Roll dice'}
+                {!myTurn || G.step === 'main' ? 'End turn' : G.step === 'build' ? 'Done building' : 'Roll dice'}
               </button>
             )}
           </div>
         )}
 
-        {(G.step === 'main' || G.step === 'roll') && me_ && (
+        {(G.step === 'main' || G.step === 'roll' || G.step === 'build') && me_ && (
           <div className="acts">
             {(['road', 'village', 'town'] as PieceRole[]).map(buildAct)}
             {act('dev', 'Card', cantBuild(G, me, 'dev'), `Buy a development card (${G.devDeckCount} left). Cost: ${cost(pk.devCardCost)}`, () => moves.buyDev())}
@@ -274,7 +285,7 @@ export function GameView({ G: live, me, seat, matchID, players, connected, moves
         <TradeBox G={G} me={me} pk={pk} moves={moves} nameOf={nameOf} onCounter={() => setCounterOpen(true)} />
 
         <details className="costs">
-          <summary>Building costs</summary>
+          <summary>Building costs and rules</summary>
           {(['road', 'village', 'town'] as PieceRole[]).map((r) => (
             <Group key={r} justify="space-between" gap={4} wrap="nowrap">
               <span><Icon id={r} size={22} /> {pk.pieces[r].name}{pk.pieces[r].vp ? ` (${pk.pieces[r].vp} pt)` : ''}</span>
@@ -286,6 +297,7 @@ export function GameView({ G: live, me, seat, matchID, players, connected, moves
             <BundleView bundle={pk.devCardCost} resources={pk.resources} />
           </Group>
           <Text size="sm" c="dimmed" mt={4}>First to {G.vpTarget} points wins. {pk.awards.road}: {pk.rules.longestRoadMin}+ roads in a row. {pk.awards.army}: {pk.rules.largestArmyMin}+ {pk.devCards.find((c) => c.army)?.name ?? 'army'} cards played. {pk.rules.awardVP} points each.</Text>
+          <HouseList G={G} />
         </details>
 
         <LogPanel G={G} nameOf={nameOf} lineOf={lineOf} />
@@ -316,6 +328,33 @@ export function GameView({ G: live, me, seat, matchID, players, connected, moves
       <EndDialog G={G} nameOf={nameOf} onHome={onLeave} />
     </div>
   );
+}
+
+/** Fills up as the turn goes on: over a minute, or over the time allowed. */
+function TurnRing({ G }: { G: GameState }) {
+  const [style] = useState(() => {
+    const all = stepSeconds(G);
+    return G.deadline ? { animationDuration: `${all}s`, animationDelay: `${(G.deadline - (G.now ?? 0)) / 1000 - all}s` } : undefined;
+  });
+  return <circle className="ring time" style={style} cx="20" cy="20" r="18" />;
+}
+
+/** Time left for whoever must act. When it's up, any device may tell the server, which checks its own clock. */
+function Clock({ G, me, moves }: { G: GameState; me: PID; moves: Moves }) {
+  const ahead = useMemo(() => Date.now() - (G.now ?? Date.now()), [G.now]); // this device's clock against the server's
+  const [, tick] = useState(0);
+  useEffect(() => { const t = setInterval(() => tick((n) => n + 1), 500); return () => clearInterval(t); }, []);
+  const left = Math.ceil((G.deadline! + ahead - Date.now()) / 1000);
+  const place = G.order.indexOf(me);
+  // one device after another, and again each second until it's done
+  useEffect(() => { if (place >= 0 && left <= -place) moves.timeUp(); }, [left, place]); // eslint-disable-line react-hooks/exhaustive-deps
+  const s = Math.max(0, left);
+  return <b className={`clock ${s <= 10 ? 'low' : ''}`} role="timer" aria-label={`${s} seconds left`}>{Math.floor(s / 60)}:{String(s % 60).padStart(2, '0')}</b>;
+}
+
+function HouseList({ G }: { G: GameState }) {
+  const lines = houseLines(G);
+  return lines.length ? <Text size="sm" component="div" mt={4}><b>House rules</b><ul className="house-list">{lines.map((l) => <li key={l}>{l}</li>)}</ul></Text> : null;
 }
 
 function LogPanel({ G, nameOf, lineOf }: { G: GameState; nameOf: (p: PID) => string; lineOf: (e: LogEntry) => string }) {
@@ -355,6 +394,7 @@ function WaitingRoom({ G, me, players, matchID, seat, moves, onLeave }: {
       <Stack maw={520} mx="auto" p="lg">
         <Title order={2}>Waiting room</Title>
         <Text c="dimmed">{pk.name} pack · {G.board.hexes.length} hexes · first to {G.vpTarget} points</Text>
+        <HouseList G={G} />
         <Stack gap="xs">
           {players.map((p) => (
             <Group key={p.id} className="seat" justify="space-between">

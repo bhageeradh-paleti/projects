@@ -5,7 +5,7 @@ const RES = ['timber', 'clay', 'wool', 'grain', 'ore'];
 export const base: Pack = {
   id: 'base',
   name: 'Base',
-  description: 'The standard game: five resources, 25 development cards, first to 10 points.',
+  description: 'The standard game: five resources and a deck of development cards, first to 10 points.',
   resources: [
     { id: 'timber', name: 'Timber' },
     { id: 'clay', name: 'Clay' },

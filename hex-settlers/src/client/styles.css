@@ -48,11 +48,20 @@ body { background: var(--bg); color: var(--ink); accent-color: var(--accent); sc
 .player { flex: 1 0 196px; max-width: 320px; display: flex; gap: 10px; align-items: center; padding: 8px 12px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); transition: background .3s; }
 .player.active { background: var(--raised); border-color: var(--muted); }
 .player-main { min-width: 0; flex: 1; }
-.player-name { font-weight: 750; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.player-name { font-weight: 750; line-height: 1.2; display: flex; align-items: center; gap: 5px; min-width: 0; }
+.player-name span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.player-name i { display: inline-flex; flex: none; }
 .player-stats { display: flex; gap: 10px; align-items: center; font-size: 14px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .player-stats > * { display: inline-flex; align-items: center; gap: 4px; }
 .player-stats b { color: var(--ink); }
 .player-note { font-size: 13px; font-weight: 650; color: var(--accent); line-height: 1.2; }
+/* 5 to 8 players: two rows */
+.players.many { display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); gap: 8px; padding: 10px 12px; overflow: visible; }
+.players.many .player { max-width: none; padding: 5px 10px; gap: 8px; }
+.players.many .badge, .players.many .badge svg { width: 34px; height: 34px; }
+/* in the corner, so a note doesn't change the height and move the board */
+.players.many .player { position: relative; }
+.players.many .player-note { position: absolute; top: 4px; right: 6px; padding: 1px 7px; border-radius: 8px; background: var(--bg); }
 .badge { position: relative; width: 40px; height: 40px; flex: none; }
 .badge svg { display: block; }
 .ring { fill: none; stroke: var(--line); stroke-width: 3; }
@@ -62,6 +71,9 @@ body { background: var(--bg); color: var(--ink); accent-color: var(--accent); sc
 
 .status { display: flex; gap: 10px; align-items: center; padding: 12px 14px; border-radius: 12px; background: color-mix(in srgb, var(--c) 26%, var(--bg)); font-weight: 700; line-height: 1.3; }
 .status.mine { outline: 2px solid var(--accent); }
+.clock { margin-left: auto; font-variant-numeric: tabular-nums; }
+.clock.low { padding: 0 8px; border-radius: 8px; background: var(--danger); color: var(--ink); }
+.house-list { margin: 2px 0 0; padding-left: 18px; }
 
 .controls { display: grid; gap: 14px; }
 /* a die face seen edge-on would otherwise swallow taps meant for the button next to it */
@@ -72,6 +84,8 @@ body { background: var(--bg); color: var(--ink); accent-color: var(--accent); sc
 .sum { font-size: 34px; font-weight: 800; min-width: 1.4em; text-align: center; font-variant-numeric: tabular-nums; }
 .go { border: 0; border-radius: 12px; background: var(--accent); color: var(--on-accent); font: inherit; font-weight: 800; font-size: 18px; min-height: 52px; padding: 0 14px; cursor: pointer; box-shadow: 0 4px 0 var(--accent-deep); transition: transform .08s, box-shadow .08s; }
 .go:active:not(:disabled) { transform: translateY(4px); box-shadow: 0 0 0 var(--accent-deep); }
+.go.ask { background: var(--raised); color: var(--accent); box-shadow: 0 4px 0 var(--line); font-size: 16px; line-height: 1.2; }
+.go.ask[aria-pressed=true] { outline: 2px solid var(--accent); }
 .go:disabled { background: var(--raised); color: var(--muted); box-shadow: none; cursor: default; }
 
 .acts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
@@ -106,7 +120,9 @@ body { background: var(--bg); color: var(--ink); accent-color: var(--accent); sc
 .boat, .sails, .tile, .piece, .robber { transform-box: fill-box; transform-origin: 50% 85%; }
 .boat { animation: bob 3.4s ease-in-out infinite alternate; }
 @keyframes bob { from { transform: rotate(-4deg); } to { transform: rotate(4deg) translateY(1.5px); } }
-.sails { transform-origin: center; animation: spin 14s linear infinite; }
+.sails { transform-origin: center; animation: spin 14s var(--sails, linear) infinite; } /* a variable, because no other rule reaches inside <use> */
+.board.big { --sails: steps(140); } /* a big map: 10 small turns a second and still water, to spare slow devices */
+.board.big .wave, .board.big .boat { animation: none; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .piece, .robber { pointer-events: none; }
 
@@ -186,6 +202,16 @@ body { background: var(--bg); color: var(--ink); accent-color: var(--accent); sc
   .hand .card.dev small { display: none; }
 }
 
+/* 5 to 8 players without much width: the numbers go under the name */
+@media (max-width: 1240px) {
+  .players.many .player { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 1px 7px; padding: 5px 8px; min-width: 0; }
+  .players.many .player-main { display: contents; }
+  .players.many .player-stats, .players.many .player > button { grid-column: 1 / -1; }
+  .players.many .player-stats { justify-content: space-between; gap: 2px; }
+  .players.many .player-stats > * { gap: 3px; }
+  .players.many .badge, .players.many .badge svg { width: 26px; height: 26px; }
+}
+
 /* ---------- small screens: status, board, dice, hand, then everything else ---------- */
 @media (max-width: 900px) {
   .game { height: auto; min-height: 100dvh; display: flex; flex-direction: column; gap: 10px; padding-bottom: 14px; }
@@ -193,6 +219,7 @@ body { background: var(--bg); color: var(--ink); accent-color: var(--accent); sc
   .side > * { margin: 0 12px; }
   .players { order: 1; padding: 10px 12px 0; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .player { display: grid; grid-template-columns: auto minmax(0, 1fr); padding: 6px 8px; gap: 2px 8px; min-width: 0; max-width: none; }
+  .players.many { grid-template-columns: 1fr 1fr; gap: 6px; }
   .player-main { display: contents; }
   .player-name { align-self: center; }
   .player-stats, .player-note, .player > button { grid-column: 1 / -1; }

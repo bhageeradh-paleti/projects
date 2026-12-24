@@ -97,7 +97,17 @@ export interface PlayerState {
   hiddenVP: number; // VP cards held; 0 in another player's view until game over
 }
 
-export type Step = 'lobby' | 'place-village' | 'place-road' | 'roll' | 'discard' | 'robber' | 'main' | 'over';
+/** 'build' is a short go between turns for a player who asked to build (a house rule). G.turn is that player. */
+export type Step = 'lobby' | 'place-village' | 'place-road' | 'roll' | 'discard' | 'robber' | 'main' | 'build' | 'over';
+
+/** Chosen when the game is created. */
+export interface HouseRules {
+  discardLimit: number; // a 7 makes bigger hands discard half
+  turnSeconds: number; // 0 = no limit
+  quietRounds: number; // 7s are rolled again in this many first rounds
+  sparingBandit: boolean; // keeps away from players with 2 points or fewer
+  buildBetween: boolean; // others may ask to build after each turn
+}
 
 export type TradeResponse =
   | { type: 'accept' }
@@ -126,6 +136,7 @@ export interface LogEntry { n: number; pid?: PID; text: string; ev?: GameEvent }
 export interface GameState {
   packId: string;
   vpTarget: number;
+  house: HouseRules;
   board: Board;
   robber: string; // hex id
   order: PID[]; // seated players in turn order
@@ -145,6 +156,10 @@ export interface GameState {
   freeRoads: number;
   pendingDiscard: Record<PID, number>;
   resumeStep: 'roll' | 'main';
+  builders: PID[]; // who asked to build after this turn
+  buildAfter: PID | null; // whose turn the building follows, during 'build'
+  deadline: number | null; // when time runs out (server clock, ms)
+  now?: number; // the server's clock when this view was sent
   longestRoad: { holder: PID | null; length: number };
   largestArmy: { holder: PID | null; size: number };
   trade: Trade | null;
@@ -153,4 +168,4 @@ export interface GameState {
   winner: PID | null;
 }
 
-export interface SetupData { packId: string; map: MapDef; vpTarget?: number }
+export interface SetupData { packId: string; map: MapDef; vpTarget?: number; rules?: Partial<HouseRules> }

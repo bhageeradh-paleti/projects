@@ -1,10 +1,38 @@
 // Pure queries over game state. Used by the server to validate moves and by the UI to highlight options.
 import { graphOf } from './hex';
 import { packOf } from './packs';
-import type { Bundle, GameState, PID, PieceRole } from './types';
+import type { Bundle, GameState, HouseRules, Pack, PID, PieceRole } from './types';
 
 export const pack = (G: GameState) => packOf(G.packId);
 export const graph = (G: GameState) => graphOf(G.board);
+
+// ---------- house rules and table size ----------
+export const standardRules = (p: Pack): HouseRules => ({ discardLimit: p.rules.discardLimit, turnSeconds: 0, quietRounds: 0, sparingBandit: false, buildBetween: false });
+
+const whole = (min: number, max: number) => (v: unknown) => Number.isInteger(v) && (v as number) >= min && (v as number) <= max;
+const yesNo = (v: unknown) => typeof v === 'boolean';
+const VALID: Record<keyof HouseRules, (v: unknown) => boolean> = {
+  discardLimit: whole(5, 99), turnSeconds: (v) => v === 0 || whole(30, 600)(v), quietRounds: whole(0, 5), sparingBandit: yesNo, buildBetween: yesNo,
+};
+/** Checks rules from the network. */
+export const validRules = (rules: unknown): rules is Partial<HouseRules> =>
+  !!rules && typeof rules === 'object' && Object.entries(rules).every(([k, v]) => Object.hasOwn(VALID, k) && VALID[k as keyof HouseRules](v));
+
+/** The house rules in words, leaving out the ones that are standard. */
+export function houseLines(G: GameState): string[] {
+  const h = G.house;
+  const std = standardRules(pack(G));
+  return [
+    h.turnSeconds !== std.turnSeconds && `Turns last ${h.turnSeconds} seconds at most`,
+    h.discardLimit !== std.discardLimit && (h.discardLimit >= 99 ? 'Nobody discards on a 7' : `On a 7 you discard half if you hold more than ${h.discardLimit} cards`),
+    h.quietRounds !== std.quietRounds && `No 7s in the first ${h.quietRounds === 1 ? 'round' : `${h.quietRounds} rounds`}`,
+    h.sparingBandit && `The ${pack(G).robberName} stays away from players with ${SPARED_VP} points or fewer`,
+    h.buildBetween && 'You can ask to build between turns',
+  ].filter((x) => x !== false);
+}
+
+/** A bank or deck size for this many players: a quarter more for 5–6, half as much again for 7–8. */
+export const scaled = (n: number, players: number) => Math.round(n * (1 + 0.25 * Math.max(0, Math.ceil((players - 4) / 2))));
 
 export const count = (b: Bundle | null | undefined) => Object.values(b ?? {}).reduce((s, n) => s + n, 0);
 export const handSize = (G: GameState, p: PID) => G.players[p].hand ? count(G.players[p].hand) : G.players[p].handCount;
@@ -78,7 +106,7 @@ export function cantBuild(G: GameState, pid: PID, role: PieceRole | 'dev'): stri
   if (G.turn !== pid) return 'Not your turn';
   const freeRoad = role === 'road' && G.freeRoads > 0 && (G.step === 'main' || G.step === 'roll');
   if (G.step === 'roll' && !freeRoad) return 'Roll the dice first';
-  if (G.step !== 'main' && !freeRoad) return 'Finish the current action first';
+  if (G.step !== 'main' && G.step !== 'build' && !freeRoad) return 'Finish the current action first';
   if (role === 'dev') return G.devDeckCount <= 0 ? 'No cards left' : missing(G, pid, pack(G).devCardCost);
   if (piecesLeft(G, pid, role) <= 0) return `No ${pack(G).pieces[role].name.toLowerCase()}s left`;
   if (!freeRoad) {
@@ -89,12 +117,24 @@ export function cantBuild(G: GameState, pid: PID, role: PieceRole | 'dev'): stri
   return spots.length ? null : 'Nowhere to build';
 }
 
+/** How long whoever must act now gets, if turns are timed. */
+export const stepSeconds = (G: GameState) => (G.step === 'build' ? Math.min(30, G.house.turnSeconds) : G.house.turnSeconds);
+
+export const canBuildAnything = (G: GameState, pid: PID) => (['road', 'village', 'town', 'dev'] as const).some((r) => !cantBuild(G, pid, r));
+
 // ---------- robber ----------
-export const robberHexes = (G: GameState) => G.board.hexes.map((h) => h.id).filter((id) => id !== G.robber);
+export const SPARED_VP = 2;
+const spared = (G: GameState, p: PID) => G.house.sparingBandit && p !== G.turn && publicVP(G, p) <= SPARED_VP;
+export function robberHexes(G: GameState): string[] {
+  const all = G.board.hexes.map((h) => h.id).filter((id) => id !== G.robber);
+  const g = graph(G);
+  const open = all.filter((id) => !g.hexCorners[id].some((v) => G.buildings[v] && spared(G, G.buildings[v].owner)));
+  return open.length ? open : all; // it has to go somewhere
+}
 export function robberVictims(G: GameState, hex: string, pid: PID): PID[] {
   const owners = new Set(graph(G).hexCorners[hex].map((v) => G.buildings[v]?.owner).filter(Boolean) as PID[]);
   owners.delete(pid);
-  return [...owners].filter((p) => handSize(G, p) > 0);
+  return [...owners].filter((p) => handSize(G, p) > 0 && !spared(G, p));
 }
 
 // ---------- trading ----------

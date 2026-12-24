@@ -29,7 +29,7 @@ export function Board({ G, targets, onVertex, onEdge, onHex, color }: {
 
   return (
     <div className="board-wrap">
-      <svg ref={pz.ref} viewBox={pz.viewBox} className="board sea" {...pz.handlers} role="group" aria-label="Game board">
+      <svg ref={pz.ref} viewBox={pz.viewBox} className={`board sea ${G.board.hexes.length > 31 ? 'big' : ''}`} {...pz.handlers} role="group" aria-label="Game board">
         {scenery}
         {Object.entries(G.roads).map(([e, owner]) => <Road key={e} at={e} pid={owner} />)}
         {Object.entries(G.buildings).map(([v, b]) => <Building key={v} kind={b.kind} at={v} pid={b.owner} />)}

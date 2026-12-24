@@ -11,7 +11,7 @@ import { isDrawn, isImage, look, player } from './theme';
 export const calm = () => document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** Coming back after missing this many events shows the result without replaying them. */
-const BACKLOG = 12;
+const BACKLOG = 20; // one roll at a table of 8 can be 15
 const FACE_DOWN = 'dev';
 const OTHERS = 0.45; // volume for what other players do
 
