@@ -26,8 +26,9 @@ export function DiscardDialog({ G, me, pk, moves }: Common) {
 export function VictimDialog({ hex, victims, onPick, onClose, G, nameOf }: {
   hex: string | null; victims: PID[]; onPick: (p: PID) => void; onClose: () => void; G: GameState; nameOf: (p: PID) => string;
 }) {
+  if (!hex) return null;
   return (
-    <Modal opened={!!hex} onClose={onClose} title={<b>Steal from whom?</b>} centered>
+    <Modal opened onClose={onClose} title={<b>Steal from whom?</b>} centered>
       <Stack>
         {victims.map((p) => (
           <Button key={p} variant="default" size="md" onClick={() => onPick(p)} leftSection={<Dot pid={p} size={22} />}>

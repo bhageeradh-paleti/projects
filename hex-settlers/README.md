@@ -2,7 +2,7 @@
 
 An online board game for 2–4 friends, each playing on their own device: a hex island, dice-driven resource production, roads, villages and towns, trading, and development cards. Built on [boardgame.io](https://boardgame.io) (MIT) with a React client. One small Node server runs the game and serves the web page.
 
-Includes a **map editor**, three built-in maps, and **content packs** for adding your own resources and cards. Art is placeholder emoji for now, and swapping in real art means editing one file.
+Includes a **map editor**, three built-in maps, and **content packs** for adding your own resources and cards. The tiles, cards and sounds are all made in code for this game, and any picture can be swapped for an image file.
 
 ## Run it locally
 
@@ -10,7 +10,7 @@ Includes a **map editor**, three built-in maps, and **content packs** for adding
 cd hex-settlers
 npm install
 npm run dev        # game server on :8000, web app on http://localhost:5173
-npm test           # rules engine tests, including 12 full simulated games
+npm test           # rules engine tests, including full simulated games
 ```
 
 To check a production build locally, run `npm run build && npm start`, then open http://localhost:8000.
@@ -64,9 +64,14 @@ Open **Map editor** from the home page:
 
 Map JSON: `{ name, hexes: [{ q, r, terrain, number }], harbors: [{ q, r, side, kind }], robber?, pool? }`, using axial hex coordinates. The server validates every map when a game is created.
 
-## Art
+## Art, motion and sound
 
-`src/client/theme.ts` maps every id (resource, terrain, card, piece) to a colour and an icon. Icons are emoji for now. To use real art, put images in `public/assets/` and set `icon: '/assets/timber.png'`; the board and UI render images automatically. Ids without an entry (from a new pack) get a generated colour and their first letter.
+Every picture is drawn in code in `src/client/art.ts`, once per id (terrain, resource, card, piece). To use an image file instead, put it in `public/assets/` and name it in `IMAGES` in `src/client/theme.ts`, for example `timber: '/assets/timber.png'`. It then appears on the board, the cards and the harbor signs. Ids with neither (from a new pack) get a generated colour and their first letter.
+
+- **Colours:** the interface takes all its colours from the block at the top of `src/client/styles.css`. Card and player colours are in `theme.ts`.
+- **Animations:** `src/client/effects.ts` has one case per game event. Devices set to reduce motion get none.
+- **Sounds:** `src/client/sounds.ts` makes every sound in code, so there are no audio files.
+- **Font:** Bricolage Grotesque, served from `public/fonts/` under the SIL Open Font License.
 
 ## Layout
 
@@ -81,6 +86,10 @@ src/game/              shared by server and client
   packs/               content packs
   game.test.ts         unit tests + simulated full games + framework integration
 src/client/            React UI (Mantine + SVG board)
+  GameView.tsx         the game screen
+  art.ts, theme.ts     drawings, and which one each id uses
+  effects.ts, Dice.tsx animations
+  sounds.ts            sounds
 ```
 
 Every move runs only on the server (`client: false`) and is validated there. Other players' hands, development cards and the deck order are hidden from each client through `playerView`.

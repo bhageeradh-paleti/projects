@@ -1,7 +1,7 @@
 # Hex Settlers v2: look, motion and sound
 
-**Status:** look agreed (Harbour Dusk, tile set, dice roll); second round of cards and sounds waiting for the owner's
-review. No game code has changed yet.
+**Status:** built on the `hex-settlers-v2` branch. The owner approved the look, the cards and the sounds, and asked for
+the Ranger card to be renamed Bandit.
 **Preview:** `2026-12-24-hex-settlers-v2-preview.html` in this folder. Open it in a browser: it has the new
 tiles and cards in the Harbour Dusk scheme, and a button for each action's animation and sound. It is a mock-up, not the game.
 
@@ -41,7 +41,7 @@ site instead of Google's.
   spice two chillies. The harbour signs use the same pictures.
 - Grain moves from a yellow to a dark brown background so the wheat stands out (two other choices in the preview).
 - Each card shows its name. Holding two or more shows cards stacked behind; empty ones are greyed out.
-- The Ranger card gets the hooded thief and says what it does: move the bandit, steal 1 card. The other special cards
+- The Ranger card becomes the Bandit card: it gets the hooded thief and says what it does. The other special cards
   (Pathfinders, Bountiful Harvest, Requisition, Monument, Caravan) get drawings in the same style during the build.
 
 ### Tiles and board
@@ -117,8 +117,15 @@ reverting the merge brings v1 back.
 
 Music, image-file artwork, a 3D board, turn time limits, new cards or rules.
 
-## Decisions for the owner
+## Choices made while building
 
-1. Cards and sounds: are the new versions right, and which grain background?
-2. Rename the "Ranger" card to "Bandit", to match its new picture? The rule stays the same.
-3. OK to merge v1 into `main` first (step 0), then create the `hex-settlers-v2` branch and start.
+The owner asked for these to be decided and listed for review afterwards.
+
+- The army award "Strongest Guard" is now "Bandit Chief", since it counts Bandit cards.
+- Players are red, blue, cream and turquoise, each with a shape.
+- The two players in a theft see which card moved. Everyone else sees a face-down card.
+- Tapping a button or card that can't be used says why, because phones have no hover text.
+- Phones show all players in a two-column grid instead of a strip that scrolls sideways.
+- On phones the waves and boats stand still to save battery. The windmills still turn.
+- On small laptops the cards are slightly narrower, so two special cards fit beside the hand; more start a second row.
+- In a background tab only the turn bell and the win fanfare play.

@@ -25,6 +25,7 @@ const theme = createTheme({
   fontFamily: 'Bricolage, system-ui, sans-serif',
   headings: { fontFamily: 'Bricolage, system-ui, sans-serif', fontWeight: '750' },
   defaultRadius: 'md',
+  respectReducedMotion: true,
 });
 
 // secondary buttons: raised surface, lamp-yellow text

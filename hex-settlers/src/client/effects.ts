@@ -1,9 +1,10 @@
 // Plays the animation and sound for each thing that happens. It only decorates: the page already shows the new
 // state when an effect starts, and nothing waits for one to finish.
-import { graphOf } from '../game/hex';
+import { graphOf, hexPx, parseHex } from '../game/hex';
 import { pack } from '../game/rules';
 import type { Bundle, GameState, LogEntry, PID } from '../game/types';
 import { play } from './sounds';
+import { S } from './svg';
 import { isDrawn, isImage, look, player } from './theme';
 
 /** True when nothing should move: the device asks for reduced motion, or the tab is in the background. */
@@ -235,12 +236,9 @@ export function playEvents(prev: GameState, G: GameState, me: PID, fresh: LogEnt
       }
       case 'robber': {
         play('bandit', volume);
-        const from = byData('hex', prev.robber)?.parentElement?.getAttribute('transform')?.match(/-?[\d.]+/g)?.map(Number);
-        const to = byData('hex', ev.hex)?.parentElement?.getAttribute('transform')?.match(/-?[\d.]+/g)?.map(Number);
-        if (from && to) {
-          const [dx, dy] = [from[0] - to[0], from[1] - to[1]];
-          void move(find('.robber'), [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: `translate(${dx / 2}px, ${dy / 2 - 46}px) scale(1.25)`, offset: 0.5 }, { transform: 'scale(1.1, .85)', offset: 0.88 }, { transform: 'none' }], 620, 'ease-in-out');
-        }
+        const [from, to] = [prev.robber, ev.hex].map((id) => hexPx(...parseHex(id), S));
+        const [dx, dy] = [from[0] - to[0], from[1] - to[1]];
+        void move(find('.robber'), [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: `translate(${dx / 2}px, ${dy / 2 - 46}px) scale(1.25)`, offset: 0.5 }, { transform: 'scale(1.1, .85)', offset: 0.88 }, { transform: 'none' }], 620, 'ease-in-out');
         if (!ev.victim) break;
         const victim = ev.victim;
         const known = pid === me ? mine(1) : victim === me ? mine(-1) : [];
