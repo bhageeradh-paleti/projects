@@ -13,12 +13,12 @@ looks, moves and sounds: one consistent theme, illustrated tiles, animated cards
 
 | Finding | What it means for v2 |
 |---|---|
-| Colours are written directly into six client files (63 different values), next to only six shared ones | This is why no single theme comes through. All of them move into one theme block first |
+| Colours are written directly into six client files (about 60 different values), next to only six shared ones | This is why no single theme comes through. All of them move into one theme block first |
 | Tiles are a flat colour plus one emoji, all drawn by one shared component (`HexTile`) | Redesigning that one component updates the game, the map editor and the lobby previews together |
 | The green player is almost the same colour as woodland. To someone who is red-green colour-blind, red and green players look nearly identical | New player colours, plus an outline and a shape (circle, triangle, square, diamond) on each piece. No red stands out from these tiles by colour alone, so the outline and shape are needed |
 | On phones, pop-up messages cover the player's hand | Card gains become animations instead of pop-ups; the remaining messages move off the hand |
 | The only sound is the "your turn" beep | New sounds, generated in code: no files to download or license |
-| **Existing bug:** new events are detected by the log getting longer, but the log is capped at 300 lines. 18 of 24 simulated games reached the cap. From then on, pop-ups and log scrolling stop | Must be fixed first, or v2's animations and sounds would stop mid-game too |
+| **Existing bug:** new events are detected by the log getting longer, but the log is capped at 300 lines. 18 of 24 simulated games reached the cap. From then on, by reading the code, event pop-ups and log scrolling stop (the "your turn" notice still works) | Must be fixed first, or v2's animations and sounds would stop mid-game too |
 | **v1 is not on `main`.** It exists only on `claude/youthful-ride-qfpe02` | It has to be merged before anything deployed from `main` contains the game |
 
 ## Design
