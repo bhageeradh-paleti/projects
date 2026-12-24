@@ -1,41 +1,29 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { ActionIcon, Badge, Button, CopyButton, Group, Popover, ScrollArea, Stack, Text, Title, Tooltip } from '@mantine/core';
-import { notifications } from '@mantine/notifications';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Badge, Button, CopyButton, Group, Popover, ScrollArea, Stack, Text, Title, Tooltip } from '@mantine/core';
 import {
   cantBuild, harborRatios, legalRoads, legalSetupRoads, legalSetupVillages, legalTowns, legalVillages, pack, publicVP,
   robberHexes, robberVictims,
 } from '../game/rules';
-import type { DevCardDef, GameState, PID, PieceRole } from '../game/types';
+import type { Bundle, DevCardDef, GameState, LogEntry, PID, PieceRole } from '../game/types';
 import { gameLink, lobby, navigate, rejoinLink, type Seat } from './api';
 import { GAME_NAME } from '../game/game';
 import { Board, type Targets } from './Board';
+import { Dice, useRollHold } from './Dice';
 import { BankDialog, ComposeDialog, DevPlayDialog, DiscardDialog, EndDialog, TradeBox, VictimDialog } from './dialogs';
+import { banner, calm, playEvents } from './effects';
 import type { MatchPlayer } from './GameRoute';
-import { playerColor } from './theme';
-import { BundleView, Icon } from './ui';
+import { isMuted, play, setMuted } from './sounds';
+import { Mark } from './svg';
+import { look, player } from './theme';
+import { BundleView, Dot, Icon } from './ui';
 
 type Moves = Record<string, (...a: unknown[]) => void>;
 type Mode = PieceRole | null;
 
-function beep() {
-  try {
-    const ctx = new AudioContext();
-    const o = ctx.createOscillator();
-    const g = ctx.createGain();
-    o.connect(g); g.connect(ctx.destination);
-    o.frequency.value = 660;
-    g.gain.setValueAtTime(0.15, ctx.currentTime);
-    g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
-    o.onended = () => ctx.close(); // browsers cap open AudioContexts
-    o.start(); o.stop(ctx.currentTime + 0.35);
-  } catch { /* no audio available */ }
-}
-
-const DICE = ['⚀', '⚁', '⚂', '⚃', '⚄', '⚅'];
-
-export function GameView({ G, me, seat, matchID, players, connected, moves, onLeave }: {
+export function GameView({ G: live, me, seat, matchID, players, connected, moves, onLeave }: {
   G: GameState; me: PID; seat: Seat; matchID: string; players: MatchPlayer[]; connected: boolean; moves: Moves; onLeave: () => void;
 }) {
+  const { G, rolling } = useRollHold(live); // everything below shows G, which waits for the dice to land
   const pk = pack(G);
   const nameOf = (p: PID) => players.find((x) => String(x.id) === p)?.name || `Seat ${Number(p) + 1}`;
   const myTurn = G.turn === me;
@@ -45,27 +33,50 @@ export function GameView({ G, me, seat, matchID, players, connected, moves, onLe
   const [bankOpen, setBankOpen] = useState(false);
   const [offerOpen, setOfferOpen] = useState(false);
   const [counterOpen, setCounterOpen] = useState(false);
-  const [muted, setMuted] = useState(() => localStorage.getItem('hexsettlers.muted') === '1');
+  const [quiet, setQuiet] = useState(isMuted);
 
   // reset build mode whenever the turn or step moves on
   useEffect(() => setMode(null), [G.turn, G.step]);
 
-  // your-turn sound + toasts for new log lines
-  const seenLog = useRef(G.log.length);
-  const wasMyTurn = useRef(myTurn);
-  useEffect(() => {
-    const fresh = G.log.slice(seenLog.current);
-    seenLog.current = G.log.length;
-    for (const e of fresh) {
-      if (e.pid === me && e.text.startsWith('got ')) notifications.show({ message: `You ${e.text}`, color: 'green', autoClose: 2500 });
-      if (e.pid && e.pid !== me && /stole|played|traded|requisitioned/.test(e.text)) notifications.show({ message: `${nameOf(e.pid)} ${e.text}`, autoClose: 3000 });
+  /** A log line with the other player filled in, which the engine only knows by seat. */
+  const lineOf = ({ text, ev }: LogEntry) => {
+    const other = ev?.k === 'robber' ? ev.victim : ev?.k === 'trade' ? ev.with : undefined;
+    return other ? `${text} ${ev!.k === 'robber' ? 'from' : 'with'} ${other === me ? 'you' : nameOf(other)}` : text;
+  };
+
+  // short messages over the board
+  const [callouts, setCallouts] = useState<{ id: number; text: string; pid?: PID }[]>([]);
+  const calloutId = useRef(0);
+  const say = (text: string, pid?: PID) => {
+    const id = ++calloutId.current;
+    setCallouts((c) => [...c.slice(-2), { id, text, pid }]);
+    setTimeout(() => setCallouts((c) => c.filter((x) => x.id !== id)), 3200);
+  };
+
+  // cards still flying to my hand, so the count goes up as each one lands
+  const [coming, setComing] = useState<Bundle>({});
+  const hold = (b: Bundle) => setComing((c) => ({ ...c, ...Object.fromEntries(Object.entries(b).map(([r, n]) => [r, (c[r] ?? 0) + n])) }));
+
+  // animations, sounds and messages for whatever just happened
+  const shown = useRef(G);
+  useLayoutEffect(() => {
+    const prev = shown.current;
+    shown.current = G;
+    const seen = prev.log.at(-1)!.n;
+    const fresh = G.log.filter((e) => e.n > seen);
+    playEvents(prev, G, me, fresh, hold);
+    for (const e of fresh.slice(-3)) {
+      const k = e.ev?.k;
+      if (e.ev?.k === 'award') say(`${pk.awards[e.ev.award]}: ${e.pid === me ? 'you' : nameOf(e.pid!)}, +${pk.rules.awardVP} points`, e.pid);
+      else if (e.pid === me) { if (k === 'gain' && calm()) say(`You ${e.text}`, me); } // otherwise the cards fly in
+      else if (!k || k === 'robber' || k === 'play' || k === 'trade') say(e.pid === undefined ? e.text : `${nameOf(e.pid)} ${lineOf(e)}`, e.pid);
     }
-    if (myTurn && !wasMyTurn.current && G.step !== 'over') {
-      if (!muted) beep();
-      notifications.show({ message: "It's your turn", color: 'blue', autoClose: 2000 });
+    if (G.winner && !prev.winner) banner(G.winner === me ? 'You win!' : `${nameOf(G.winner)} wins!`, G.winner);
+    else if (!G.winner && (G.turn !== prev.turn || prev.step === 'lobby') && G.step !== 'lobby') {
+      banner(myTurn ? 'Your turn' : `${nameOf(G.turn)}'s turn`, G.turn);
+      if (myTurn) { play('turn'); if (calm()) say('Your turn', me); }
     }
-    wasMyTurn.current = myTurn;
-  }, [G.log.length, myTurn]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [G]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // track how long seats have been offline, for the creator's auto-play button
   const offlineSince = useRef<Record<string, number>>({});
@@ -113,12 +124,13 @@ export function GameView({ G, me, seat, matchID, players, connected, moves, onLe
   // ----- status line -----
   const who = nameOf(G.turn);
   const status = (() => {
+    if (rolling) return myTurn ? 'Rolling…' : `${who} rolls…`;
     switch (G.step) {
       case 'place-village': return myTurn ? 'Place a village on a glowing corner' : `${who} is placing a village`;
       case 'place-road': return myTurn ? 'Place a road next to your new village' : `${who} is placing a road`;
       case 'roll': return myTurn ? 'Roll the dice (you may play a card first)' : `${who} is about to roll`;
       case 'discard': return G.pendingDiscard[me] ? `Discard ${G.pendingDiscard[me]} cards` : `Waiting for ${Object.keys(G.pendingDiscard).map(nameOf).join(', ')} to discard`;
-      case 'robber': return myTurn ? `Move the ${pk.robberName}: click a hex` : `${who} is moving the ${pk.robberName}`;
+      case 'robber': return myTurn ? `Move the ${pk.robberName}: pick a hex` : `${who} is moving the ${pk.robberName}`;
       case 'main': return myTurn ? (G.freeRoads ? `Place ${G.freeRoads} free road${G.freeRoads > 1 ? 's' : ''}` : 'Build, trade or end your turn') : `${who}'s turn`;
       case 'over': return `${nameOf(G.winner!)} wins!`;
       default: return '';
@@ -127,19 +139,19 @@ export function GameView({ G, me, seat, matchID, players, connected, moves, onLe
 
   const me_ = G.players[me];
   const hand = me_?.hand ?? {};
-  const buildBtn = (role: PieceRole) => {
-    const why = cantBuild(G, me, role);
-    const def = pk.pieces[role];
-    return (
-      <Tooltip key={role} label={why ?? `Cost: ${Object.entries(def.cost).map(([r, n]) => `${n} ${pk.resources.find((x) => x.id === r)?.name}`).join(', ')}`}>
-        <Button variant={mode === role ? 'filled' : 'light'} disabled={!!why} onClick={() => setMode(mode === role ? null : role)}
-          leftSection={<Icon id={role} />} px={8}>
-          {def.name}
-        </Button>
-      </Tooltip>
-    );
-  };
-  const devWhy = cantBuild(G, me, 'dev');
+  const cost = (b: Bundle) => Object.entries(b).map(([r, n]) => `${n} ${pk.resources.find((x) => x.id === r)?.name}`).join(', ');
+
+  /** An action button. When it can't be used it still answers a tap, by saying why (phones have no hover). */
+  const act = (id: string, label: string, why: string | null, hint: string, onClick: () => void) => (
+    <Tooltip key={id} label={why ?? hint}>
+      <button className={`act ${mode === id ? 'on' : ''}`} data-act={id} aria-disabled={!!why} aria-pressed={id in pk.pieces ? mode === id : undefined}
+        onClick={() => (why ? say(why) : onClick())}>
+        <Icon id={id} size={34} />{label}
+      </button>
+    </Tooltip>
+  );
+  const buildAct = (role: PieceRole) => act(role, pk.pieces[role].name, cantBuild(G, me, role), `Cost: ${cost(pk.pieces[role].cost)}`, () => setMode(mode === role ? null : role));
+  const notMain = !myTurn ? 'Not your turn' : G.step === 'roll' ? 'Roll first' : G.step !== 'main' ? 'Not now' : null;
 
   // group my dev cards
   const myCards = (me_?.dev ?? []).reduce<Record<string, { n: number; fresh: number }>>((acc, c) => {
@@ -156,97 +168,108 @@ export function GameView({ G, me, seat, matchID, players, connected, moves, onLe
     if (fresh >= n) return "Can't play a card the turn you buy it";
     return null;
   };
+  const stack = (n: number) => (n > 2 ? 's3' : n > 1 ? 's2' : n > 0 ? '' : 'none');
+  const inPlay = G.step !== 'place-village' && G.step !== 'place-road';
+  const canGo = myTurn && !rolling && (G.step === 'roll' || G.step === 'main');
 
   return (
     <div className="game">
       <header className="players">
         {G.order.map((p) => {
           const pl = G.players[p];
-          const pm = players.find((x) => String(x.id) === p);
+          const offline = players.some((x) => String(x.id) === p && !x.isConnected);
           return (
-            <div key={p} className={`player ${G.turn === p ? 'active' : ''}`} style={{ ['--c' as string]: playerColor(p) }}>
-              <div className="player-name"><span className="dot" style={{ background: playerColor(p) }} />{nameOf(p)}{p === me && ' (you)'}</div>
-              <div className="player-stats">
-                <Tooltip label="Victory points"><b>⭐ {publicVP(G, p) + (p === me || G.winner ? pl.hiddenVP : 0)}</b></Tooltip>
-                <Tooltip label="Resource cards"><span>🂠 {pl.handCount}</span></Tooltip>
-                <Tooltip label="Development cards"><span>🃏 {pl.devCount}</span></Tooltip>
-                <Tooltip label={`${pk.devCards.find((c) => c.army)?.name ?? 'Army'} cards played`}><span><Icon id="ranger" size={14} /> {pl.knights}</span></Tooltip>
-                {G.longestRoad.holder === p && <Tooltip label={`${pk.awards.road} (${G.longestRoad.length})`}><span>🛣️</span></Tooltip>}
-                {G.largestArmy.holder === p && <Tooltip label={pk.awards.army}><span>🛡️</span></Tooltip>}
+            <div key={p} className={`player ${G.turn === p ? 'active' : ''}`} data-player={p}>
+              <div className="badge">
+                <svg width="40" height="40" viewBox="0 0 40 40" aria-hidden>
+                  <circle className="ring" cx="20" cy="20" r="18" />
+                  {G.turn === p && G.step !== 'over' && <circle key={`${G.turnNo}.${G.setupIndex}`} className="ring time" cx="20" cy="20" r="18" />}
+                  <circle cx="20" cy="20" r="13.5" fill={player(p).color} stroke="var(--outline)" strokeWidth="1.5" />
+                  <Mark pid={p} x={20} y={20} scale={1.7} />
+                </svg>
               </div>
-              {pm && !pm.isConnected && (
-                <Group gap={4}>
-                  <Badge color="gray" size="xs">offline</Badge>
-                  {me === '0' && p !== '0' && offlineFor(p) > 60 && G.step !== 'over' && (
-                    <Button size="compact-xs" variant="light" onClick={() => moves.autoplay(p)}>Auto-play</Button>
-                  )}
-                </Group>
+              <div className="player-main">
+                <div className="player-name">{nameOf(p)}{p === me && ' (you)'}</div>
+                <div className="player-stats">
+                  <Tooltip label="Victory points"><span><Icon id="star" size={16} /><b>{publicVP(G, p) + (p === me || G.winner ? pl.hiddenVP : 0)}</b></span></Tooltip>
+                  <Tooltip label="Resource cards"><span><Icon id="cards" size={18} />{pl.handCount}</span></Tooltip>
+                  <Tooltip label="Development cards"><span><Icon id="dev" size={18} />{pl.devCount}</span></Tooltip>
+                  <Tooltip label={`${pk.devCards.find((c) => c.army)?.name ?? 'Army'} cards played`}><span><Icon id="bandit" size={18} />{pl.knights}</span></Tooltip>
+                  {G.longestRoad.holder === p && <Tooltip label={`${pk.awards.road} (${G.longestRoad.length})`}><span><Icon id="longestRoad" size={22} /></span></Tooltip>}
+                  {G.largestArmy.holder === p && <Tooltip label={`${pk.awards.army} (${G.largestArmy.size})`}><span><Icon id="largestArmy" size={22} /></span></Tooltip>}
+                </div>
+                {G.pendingDiscard[p] ? <div className="player-note">discarding {G.pendingDiscard[p]}</div> : offline ? <div className="player-note">offline</div> : null}
+              </div>
+              {offline && me === '0' && p !== '0' && offlineFor(p) > 60 && G.step !== 'over' && (
+                <Button size="compact-sm" variant="light" onClick={() => moves.autoplay(p)}>Auto-play</Button>
               )}
-              {G.pendingDiscard[p] ? <Badge color="orange" size="xs">discarding</Badge> : null}
             </div>
           );
         })}
       </header>
 
       <main className="board-area">
-        <Board G={G} targets={targets} onVertex={onVertex} onEdge={onEdge} onHex={onHex} color={playerColor(me)} />
-        {!connected && <div className="offline-banner">Reconnecting…</div>}
+        <Board G={G} targets={rolling ? {} : targets} onVertex={onVertex} onEdge={onEdge} onHex={onHex} color={player(me).color} />
+        <div className="banner" aria-hidden />
+        <div className="callouts" role="status">
+          {callouts.map((c) => <div key={c.id} className="callout">{c.pid !== undefined && <Dot pid={c.pid} size={22} />}{c.text}</div>)}
+        </div>
+        {!connected && <div className="offline-banner" role="alert">Reconnecting…</div>}
       </main>
 
       <footer className="hand">
-        {!me_ ? <Text c="dimmed">You're watching: this game started before you took a seat.</Text> : <Group gap="md" wrap="wrap">
-          <Text fw={600} size="sm">Your hand</Text>
-          {pk.resources.map((r) => (
-            <Tooltip key={r.id} label={r.name}>
-              <span className="card" style={{ borderColor: `var(--res-${r.id}, #999)` }} key={`${r.id}-${hand[r.id]}`}>
-                <Icon id={r.id} size={24} /><b>{hand[r.id] ?? 0}</b>
-              </span>
-            </Tooltip>
-          ))}
-          {Object.entries(myCards).map(([id, { n, fresh }]) => {
-            const def = pk.devCards.find((c) => c.id === id)!;
-            const why = cardWhy(def, fresh, n);
-            return (
-              <Tooltip key={id} label={<div style={{ maxWidth: 240 }}><b>{def.name}</b><br />{def.text}{why ? <><br /><i>{why}</i></> : ''}</div>} multiline>
-                <button className="card dev" disabled={!!why} onClick={() => (def.prompt ? setDevCard(def) : moves.playDev(id))}>
-                  <Icon id={id} size={22} /><span>{def.name}{n > 1 ? ` ×${n}` : ''}</span>
-                </button>
-              </Tooltip>
-            );
-          })}
-        </Group>}
+        {!me_ ? <p>You're watching: this game started before you took a seat.</p> : (
+          <>
+            {pk.resources.map((r) => {
+              const n = Math.max(0, (hand[r.id] ?? 0) - (coming[r.id] ?? 0));
+              return (
+                <div key={r.id} className={`card ${stack(n)}`} data-card={r.id} style={{ ['--r' as string]: look(r.id).color }} role="img" aria-label={`${r.name}: ${n}`}>
+                  <span className="card-art"><Icon id={r.id} size={54} /></span>
+                  <span className="card-text">{r.name}<b key={n}>{n}</b></span>
+                </div>
+              );
+            })}
+            {Object.keys(myCards).length > 0 && <div className="hand-gap" />}
+            {Object.entries(myCards).map(([id, { n, fresh }]) => {
+              const def = pk.devCards.find((c) => c.id === id)!;
+              const why = cardWhy(def, fresh, n);
+              return (
+                <Tooltip key={id} label={<><b>{def.name}</b><br />{def.text}{why && <><br /><i>{why}</i></>}</>} multiline maw={260}>
+                  <button className={`card dev ${stack(n)}`} data-card={id} style={{ ['--r' as string]: look(id).color }} aria-disabled={!!why}
+                    onClick={() => (why ? say(`${def.name}: ${why.toLowerCase()}`) : def.prompt ? setDevCard(def) : moves.playDev(id))}>
+                    <span className="card-art"><Icon id={id} size={54} /></span>
+                    <span className="card-text">{def.name}{n > 1 ? ` ×${n}` : ''}<small>{def.text}</small></span>
+                  </button>
+                </Tooltip>
+              );
+            })}
+          </>
+        )}
       </footer>
 
       <aside className="side">
-        <div className={`status ${myTurn ? 'mine' : ''}`} style={{ ['--c' as string]: playerColor(G.turn) }}>
-          <Text fw={700}>{status}</Text>
-        </div>
+        <div className={`status ${myTurn ? 'mine' : ''}`} style={{ ['--c' as string]: player(G.turn).color }} aria-live="polite"><Dot pid={G.turn} size={24} />{status}</div>
 
-        <Group justify="space-between">
-          <div className="dice" key={G.log.length} aria-label={G.dice ? `Dice ${G.dice[0]} and ${G.dice[1]}` : 'Not rolled yet'}>
-            {G.dice ? <><span>{DICE[G.dice[0] - 1]}</span><span>{DICE[G.dice[1] - 1]}</span><b>{G.dice[0] + G.dice[1]}</b></> : <Text c="dimmed" size="sm">No roll yet</Text>}
+        {inPlay && (
+          <div className="controls">
+            <Dice G={live} me={me} rolling={rolling} />
+            {G.step !== 'over' && (
+              <button className="go" disabled={!canGo} onClick={() => (G.step === 'roll' ? moves.roll() : moves.endTurn())}>
+                {G.step === 'main' || !myTurn ? 'End turn' : 'Roll dice'}
+              </button>
+            )}
           </div>
-          {myTurn && G.step === 'roll' && <Button size="md" onClick={() => moves.roll()}>🎲 Roll</Button>}
-        </Group>
+        )}
 
-        {G.step === 'main' || G.step === 'roll' ? (
-          <Stack gap="xs">
-            <Group gap="xs" grow>{(['road', 'village', 'town'] as PieceRole[]).map(buildBtn)}</Group>
-            <Group gap="xs" grow>
-              <Tooltip label={devWhy ?? `Buy a development card (${G.devDeckCount} left)`}>
-                <Button variant="light" disabled={!!devWhy} onClick={() => moves.buyDev()} leftSection={<Icon id="dev" />}>Card</Button>
-              </Tooltip>
-              <Tooltip label={myTurn && G.step === 'main' ? 'Offer a trade to the other players' : 'Roll first'}>
-                <Button variant="light" disabled={!myTurn || G.step !== 'main' || !!G.trade} onClick={() => setOfferOpen(true)}>🤝 Trade</Button>
-              </Tooltip>
-              <Tooltip label={`Bank: ${Object.values(harborRatios(G, me)).some((r) => r < pk.rules.bankRatio) ? 'harbor rates apply' : `${pk.rules.bankRatio}:1`}`}>
-                <Button variant="light" disabled={!myTurn || G.step !== 'main'} onClick={() => setBankOpen(true)}>🏦 Bank</Button>
-              </Tooltip>
-            </Group>
-            {mode && <Text size="sm" c="dimmed">Click a glowing spot to build. <Text span td="underline" style={{ cursor: 'pointer' }} onClick={() => setMode(null)}>Cancel</Text></Text>}
-            <Button color="dark" disabled={!myTurn || G.step !== 'main'} onClick={() => moves.endTurn()}>End turn</Button>
-          </Stack>
-        ) : null}
+        {(G.step === 'main' || G.step === 'roll') && me_ && (
+          <div className="acts">
+            {(['road', 'village', 'town'] as PieceRole[]).map(buildAct)}
+            {act('dev', 'Card', cantBuild(G, me, 'dev'), `Buy a development card (${G.devDeckCount} left). Cost: ${cost(pk.devCardCost)}`, () => moves.buyDev())}
+            {act('trade', 'Trade', notMain ?? (G.trade ? 'You already have an offer open' : null), 'Offer a trade to the other players', () => setOfferOpen(true))}
+            {act('bank', 'Bank', notMain, `Trade with the bank: ${Object.values(harborRatios(G, me)).some((r) => r < pk.rules.bankRatio) ? 'harbor rates apply' : `${pk.rules.bankRatio}:1`}`, () => setBankOpen(true))}
+            {mode && <Text size="sm" style={{ gridColumn: '1 / -1' }}>Pick a glowing spot to build. <Button size="compact-sm" variant="subtle" onClick={() => setMode(null)}>Cancel</Button></Text>}
+          </div>
+        )}
 
         <TradeBox G={G} me={me} pk={pk} moves={moves} nameOf={nameOf} onCounter={() => setCounterOpen(true)} />
 
@@ -254,29 +277,28 @@ export function GameView({ G, me, seat, matchID, players, connected, moves, onLe
           <summary>Building costs</summary>
           {(['road', 'village', 'town'] as PieceRole[]).map((r) => (
             <Group key={r} justify="space-between" gap={4} wrap="nowrap">
-              <Text size="sm"><Icon id={r} size={14} /> {pk.pieces[r].name}{pk.pieces[r].vp ? ` (${pk.pieces[r].vp} pt)` : ''}</Text>
-              <BundleView bundle={pk.pieces[r].cost} resources={pk.resources} size={13} />
+              <span><Icon id={r} size={22} /> {pk.pieces[r].name}{pk.pieces[r].vp ? ` (${pk.pieces[r].vp} pt)` : ''}</span>
+              <BundleView bundle={pk.pieces[r].cost} resources={pk.resources} />
             </Group>
           ))}
           <Group justify="space-between" gap={4} wrap="nowrap">
-            <Text size="sm"><Icon id="dev" size={14} /> Development card</Text>
-            <BundleView bundle={pk.devCardCost} resources={pk.resources} size={13} />
+            <span><Icon id="dev" size={22} /> Card</span>
+            <BundleView bundle={pk.devCardCost} resources={pk.resources} />
           </Group>
-          <Text size="xs" c="dimmed" mt={4}>First to {G.vpTarget} points wins. {pk.awards.road}: {pk.rules.longestRoadMin}+ roads, {pk.awards.army}: {pk.rules.largestArmyMin}+ cards, {pk.rules.awardVP} pts each.</Text>
+          <Text size="sm" c="dimmed" mt={4}>First to {G.vpTarget} points wins. {pk.awards.road}: {pk.rules.longestRoadMin}+ roads in a row. {pk.awards.army}: {pk.rules.largestArmyMin}+ {pk.devCards.find((c) => c.army)?.name ?? 'army'} cards played. {pk.rules.awardVP} points each.</Text>
         </details>
 
-        <LogPanel G={G} nameOf={nameOf} />
+        <LogPanel G={G} nameOf={nameOf} lineOf={lineOf} />
 
-        <Group justify="space-between">
+        <Group className="foot" justify="space-between">
           <Popover width={320} position="top" withArrow>
-            <Popover.Target><Button size="compact-sm" variant="subtle">Invite & rejoin links</Button></Popover.Target>
+            <Popover.Target><Button size="compact-md" variant="subtle">Invite and rejoin links</Button></Popover.Target>
             <Popover.Dropdown><Links matchID={matchID} seat={seat} /></Popover.Dropdown>
           </Popover>
           <Group gap={4}>
-            <Tooltip label={muted ? 'Unmute turn sound' : 'Mute turn sound'}>
-              <ActionIcon variant="subtle" aria-label="Toggle sound" onClick={() => { localStorage.setItem('hexsettlers.muted', muted ? '0' : '1'); setMuted(!muted); }}>{muted ? '🔇' : '🔔'}</ActionIcon>
-            </Tooltip>
-            <Button size="compact-sm" variant="subtle" color="gray" onClick={() => navigate('/')}>Home</Button>
+            <Button size="compact-md" variant="subtle" aria-pressed={quiet} leftSection={<Icon id={quiet ? 'soundOff' : 'soundOn'} size={18} />}
+              onClick={() => { setMuted(!quiet); setQuiet(!quiet); if (quiet) play('gain'); }}>{quiet ? 'Sound off' : 'Sound on'}</Button>
+            <Button size="compact-md" variant="subtle" onClick={() => navigate('/')}>Home</Button>
           </Group>
         </Group>
       </aside>
@@ -296,15 +318,15 @@ export function GameView({ G, me, seat, matchID, players, connected, moves, onLe
   );
 }
 
-function LogPanel({ G, nameOf }: { G: GameState; nameOf: (p: PID) => string }) {
+function LogPanel({ G, nameOf, lineOf }: { G: GameState; nameOf: (p: PID) => string; lineOf: (e: LogEntry) => string }) {
   // scroll only the log box (scrollIntoView would also scroll the page on phones)
   const vp = useRef<HTMLDivElement>(null);
-  useEffect(() => { if (vp.current) vp.current.scrollTop = vp.current.scrollHeight; }, [G.log.length]);
+  useEffect(() => { if (vp.current) vp.current.scrollTop = vp.current.scrollHeight; }, [G.log.at(-1)!.n, G.turn, G.step]); // a new step can resize the box
   return (
     <ScrollArea className="log" type="auto" viewportRef={vp}>
-      {G.log.map((e, i) => (
-        <div key={i} className="log-line">
-          {e.pid !== undefined ? <><span className="dot" style={{ background: playerColor(e.pid) }} /><b>{nameOf(e.pid)}</b> {e.text}</> : <i>{e.text}</i>}
+      {G.log.map((e) => (
+        <div key={e.n} className="log-line">
+          {e.pid !== undefined ? <><Dot pid={e.pid} size={15} /><span><b>{nameOf(e.pid)}</b> {lineOf(e)}</span></> : <i>{e.text}</i>}
         </div>
       ))}
     </ScrollArea>
@@ -315,10 +337,10 @@ function Links({ matchID, seat }: { matchID: string; seat: Seat }) {
   return (
     <Stack gap="xs">
       <Text size="sm" fw={600}>Invite friends</Text>
-      <CopyButton value={gameLink(matchID)}>{({ copied, copy }) => <Button size="xs" onClick={copy}>{copied ? 'Copied!' : 'Copy game link'}</Button>}</CopyButton>
+      <CopyButton value={gameLink(matchID)}>{({ copied, copy }) => <Button size="sm" onClick={copy}>{copied ? 'Copied!' : 'Copy game link'}</Button>}</CopyButton>
       <Text size="sm" fw={600} mt="xs">Your rejoin link</Text>
-      <Text size="xs" c="dimmed">Opens your seat on another device. Keep it private: anyone with it can play as you.</Text>
-      <CopyButton value={rejoinLink(matchID, seat)}>{({ copied, copy }) => <Button size="xs" variant="light" onClick={copy}>{copied ? 'Copied!' : 'Copy rejoin link'}</Button>}</CopyButton>
+      <Text size="sm" c="dimmed">Opens your seat on another device. Keep it private: anyone with it can play as you.</Text>
+      <CopyButton value={rejoinLink(matchID, seat)}>{({ copied, copy }) => <Button size="sm" variant="light" onClick={copy}>{copied ? 'Copied!' : 'Copy rejoin link'}</Button>}</CopyButton>
     </Stack>
   );
 }
@@ -336,8 +358,8 @@ function WaitingRoom({ G, me, players, matchID, seat, moves, onLeave }: {
         <Stack gap="xs">
           {players.map((p) => (
             <Group key={p.id} className="seat" justify="space-between">
-              <Group gap="xs"><span className="dot" style={{ background: playerColor(String(p.id)) }} />{p.name ?? <Text c="dimmed">Empty seat</Text>}{String(p.id) === me && ' (you)'}</Group>
-              {p.name && <Badge color={p.isConnected ? 'green' : 'gray'} variant="light">{p.isConnected ? 'online' : 'offline'}</Badge>}
+              <Group gap="xs"><Dot pid={String(p.id)} size={26} />{p.name ?? <Text c="dimmed">Empty seat</Text>}{String(p.id) === me && ' (you)'}</Group>
+              {p.name && <Badge color={p.isConnected ? 'lamp' : 'gray'} variant={p.isConnected ? 'filled' : 'outline'}>{p.isConnected ? 'online' : 'offline'}</Badge>}
             </Group>
           ))}
         </Stack>
@@ -349,7 +371,7 @@ function WaitingRoom({ G, me, players, matchID, seat, moves, onLeave }: {
         ) : (
           <Text ta="center">Waiting for the host to start…</Text>
         )}
-        <Button variant="subtle" color="gray" onClick={() => lobby.leaveMatch(GAME_NAME, matchID, seat).finally(onLeave)}>Leave</Button>
+        <Button variant="subtle" onClick={() => lobby.leaveMatch(GAME_NAME, matchID, seat).finally(onLeave)}>Leave</Button>
       </Stack>
     </div>
   );

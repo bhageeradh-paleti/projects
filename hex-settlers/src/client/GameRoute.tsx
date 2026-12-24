@@ -88,8 +88,8 @@ export function GameRoute({ matchID, rejoin }: { matchID: string; rejoin?: Seat 
   };
 
   return (
-    <Center mih="100vh" p="md">
-      <Card withBorder shadow="sm" w={420} padding="xl">
+    <Center mih="100vh" p="md" className="home">
+      <Card withBorder w={420} padding="xl">
         <Stack>
           <Title order={2}>Join game</Title>
           {error && <Alert color="red">{error}</Alert>}

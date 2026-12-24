@@ -100,8 +100,8 @@ function playToEnd(seed: number, n: number, map: MapDef, packId: string) {
     const pid = G.turn;
     const me = G.players[pid];
     if (G.step === 'roll') {
-      const ranger = me.dev!.find((c) => c.id === 'ranger' && c.boughtTurn !== G.turnNo);
-      if (ranger && !G.devPlayed && random.Number() < 0.5) ok(call('playDev', pid, 'ranger'));
+      const bandit = me.dev!.find((c) => c.id === 'bandit' && c.boughtTurn !== G.turnNo);
+      if (bandit && !G.devPlayed && random.Number() < 0.5) ok(call('playDev', pid, 'bandit'));
       else ok(call('roll', pid));
       continue;
     }
@@ -404,6 +404,74 @@ describe('full games (random bots)', () => {
     const G = playToEnd(seed, n, BUILTIN_MAPS[mapIdx], packId);
     expect(G.winner).not.toBeNull();
     expect(totalVP(G, G.winner!)).toBeGreaterThanOrEqual(G.vpTarget);
+  });
+});
+
+describe('events (drive the client\'s animations and sounds)', () => {
+  const kinds = (G: GameState) => G.log.map((e) => e.ev?.k).filter(Boolean);
+
+  it('numbers every log line in order, also after old lines are dropped', () => {
+    const G = playToEnd(3, 4, BUILTIN_MAPS[0], 'base');
+    expect(G.log).toHaveLength(300); // the cap
+    expect(G.log.at(-1)!.n).toBeGreaterThan(300);
+    G.log.forEach((e, i) => expect(e.n).toBe(G.log[0].n + i));
+  });
+
+  it('describes what happened', () => {
+    const { G, call, random } = newGame(2, 5);
+    setupAll(G, call, random);
+    expect(kinds(G).filter((k) => k === 'build')).toHaveLength(8);
+    expect(kinds(G).filter((k) => k === 'gain')).toHaveLength(2); // the second village pays out
+    call('roll', G.turn);
+    const roll = G.log.find((e) => e.ev?.k === 'roll')!;
+    expect(roll).toMatchObject({ pid: G.turn, ev: { k: 'roll', dice: G.dice } });
+    G.step = 'main';
+    const pid = G.turn;
+    Object.assign(G.players[pid].hand!, { timber: 9, clay: 9, wool: 9, grain: 9, ore: 9 });
+    const road = legalRoads(G, pid)[0];
+    call('buildRoad', pid, road);
+    expect(G.log.at(-1)).toMatchObject({ pid, ev: { k: 'build', piece: 'road', at: road } });
+    call('bankTrade', pid, 'ore', 'wool');
+    expect(G.log.at(-1)!.ev).toMatchObject({ k: 'trade', get: { wool: 1 } });
+  });
+
+  it('announces a new Great Road holder', () => {
+    const { G, call, random } = newGame(2, 5);
+    setupAll(G, call, random);
+    G.step = 'main';
+    const pid = G.turn;
+    for (let i = 0; i < 12 && !G.longestRoad.holder; i++) {
+      Object.assign(G.players[pid].hand!, { timber: 9, clay: 9 });
+      const before = longestRoadOf(G, pid);
+      const best = legalRoads(G, pid).find((e) => longestRoadOf({ ...G, roads: { ...G.roads, [e]: pid } }, pid) > before) ?? legalRoads(G, pid)[0];
+      call('buildRoad', pid, best);
+    }
+    expect(G.longestRoad.holder).toBe(pid);
+    expect(G.log.filter((e) => e.ev?.k === 'award')).toMatchObject([{ pid, ev: { k: 'award', award: 'road' } }]);
+  });
+
+  it('never says which card was stolen or bought', () => {
+    const G = playToEnd(3, 4, BUILTIN_MAPS[0], 'base');
+    const evs = G.log.map((e) => e.ev);
+    expect(evs.some((e) => e?.k === 'robber' && e.victim)).toBe(true);
+    for (const e of evs) {
+      if (e?.k === 'robber') expect(Object.keys(e).every((k) => ['k', 'hex', 'victim'].includes(k))).toBe(true);
+      if (e?.k === 'buy') expect(e).toEqual({ k: 'buy' });
+      if (e?.k === 'discard') expect(Object.keys(e)).toEqual(['k', 'n']);
+    }
+  });
+
+  it('a rejected card leaves the log as it was, also when the log is full', () => {
+    const { G, call, random } = newGame(2, 5);
+    setupAll(G, call, random);
+    G.step = 'main';
+    const first = G.log[0].n;
+    G.log = Array.from({ length: 300 }, (_, i) => ({ n: first + i, text: 'x' }));
+    const before = structuredClone(G.log);
+    G.players[G.turn].dev!.push({ id: 'harvest', boughtTurn: -1 });
+    G.bank.ore = 0;
+    expect(call('playDev', G.turn, 'harvest', ['ore', 'ore'])).toBe(INVALID_MOVE);
+    expect(G.log).toEqual(before);
   });
 });
 

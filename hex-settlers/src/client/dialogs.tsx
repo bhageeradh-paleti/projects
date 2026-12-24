@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
-import { Badge, Button, Group, Modal, SegmentedControl, Stack, Text, Title } from '@mantine/core';
+import { Badge, Button, Group, Modal, Stack, Text, Title } from '@mantine/core';
 import { harborRatios, totalVP } from '../game/rules';
 import type { Bundle, DevCardDef, GameState, Pack, PID } from '../game/types';
-import { playerColor } from './theme';
-import { BundlePicker, BundleView, Icon, strip, sumOf } from './ui';
+import { calm } from './effects';
+import { BundlePicker, BundleView, Dot, Icon, ResourcePick, strip, sumOf, Swatch } from './ui';
 
 type Moves = Record<string, (...a: unknown[]) => void>;
 interface Common { G: GameState; me: PID; pk: Pack; moves: Moves; nameOf: (p: PID) => string }
@@ -26,11 +26,12 @@ export function DiscardDialog({ G, me, pk, moves }: Common) {
 export function VictimDialog({ hex, victims, onPick, onClose, G, nameOf }: {
   hex: string | null; victims: PID[]; onPick: (p: PID) => void; onClose: () => void; G: GameState; nameOf: (p: PID) => string;
 }) {
+  if (!hex) return null;
   return (
-    <Modal opened={!!hex} onClose={onClose} title={<b>Steal from whom?</b>} centered>
+    <Modal opened onClose={onClose} title={<b>Steal from whom?</b>} centered>
       <Stack>
         {victims.map((p) => (
-          <Button key={p} variant="light" color="gray" onClick={() => onPick(p)} leftSection={<span className="dot" style={{ background: playerColor(p) }} />}>
+          <Button key={p} variant="default" size="md" onClick={() => onPick(p)} leftSection={<Dot pid={p} size={22} />}>
             {nameOf(p)} · {G.players[p].handCount} cards
           </Button>
         ))}
@@ -56,17 +57,15 @@ export function DevPlayDialog({ card, onClose, G, me, pk, moves, nameOf }: Commo
   }
   if (pr.type === 'player') { choice = who; ready = !!who; }
   return (
-    <Modal opened onClose={onClose} title={<Group gap="xs"><Icon id={card.id} size={22} /><b>{card.name}</b></Group>} centered>
+    <Modal opened onClose={onClose} title={<Group gap="xs"><Swatch id={card.id} size={44} /><b>{card.name}</b></Group>} centered>
       <Stack>
         <Text size="sm">{card.text}</Text>
-        {pr.type === 'resource' && (
-          <SegmentedControl fullWidth value={res} onChange={setRes} data={pk.resources.map((r) => ({ value: r.id, label: <span><Icon id={r.id} /> {r.name}</span> }))} />
-        )}
+        {pr.type === 'resource' && <ResourcePick value={res} onChange={setRes} resources={pk.resources} />}
         {pr.type === 'resources' && <BundlePicker value={many} onChange={setMany} resources={pk.resources} max={G.bank} total={pr.count} />}
         {pr.type === 'player' && (
           <Group>
             {others.map((p) => (
-              <Button key={p} variant={who === p ? 'filled' : 'light'} color="gray" onClick={() => setWho(p)} leftSection={<span className="dot" style={{ background: playerColor(p) }} />}>
+              <Button key={p} variant={who === p ? 'filled' : 'default'} aria-pressed={who === p} onClick={() => setWho(p)} leftSection={<Dot pid={p} />}>
                 {nameOf(p)} ({G.players[p].handCount})
               </Button>
             ))}
@@ -87,27 +86,13 @@ export function BankDialog({ opened, onClose, G, me, pk, moves }: Common & { ope
     <Modal opened={opened} onClose={onClose} title={<b>Trade with the bank</b>} centered>
       <Stack>
         <Text size="sm" fw={600}>You give</Text>
-        <Group gap="xs">
-          {pk.resources.map((r) => (
-            <Button key={r.id} size="compact-md" variant={give === r.id ? 'filled' : 'light'} color="gray"
-              disabled={(hand[r.id] ?? 0) < ratios[r.id]} onClick={() => setGive(r.id)}>
-              <Icon id={r.id} />&nbsp;{ratios[r.id]}:1
-            </Button>
-          ))}
-        </Group>
+        <ResourcePick value={give} onChange={setGive} resources={pk.resources} off={(r) => (hand[r] ?? 0) < ratios[r]} note={(r) => `${ratios[r]}:1, have ${hand[r] ?? 0}`} />
         <Text size="sm" fw={600}>You get 1</Text>
-        <Group gap="xs">
-          {pk.resources.map((r) => (
-            <Button key={r.id} size="compact-md" variant={get === r.id ? 'filled' : 'light'} color="gray"
-              disabled={r.id === give || G.bank[r.id] <= 0} onClick={() => setGet(r.id)}>
-              <Icon id={r.id} />&nbsp;{r.name}
-            </Button>
-          ))}
-        </Group>
+        <ResourcePick value={get} onChange={setGet} resources={pk.resources} off={(r) => r === give || G.bank[r] <= 0} />
         <Button disabled={!give || !get || give === get || (hand[give] ?? 0) < ratios[give]} onClick={() => moves.bankTrade(give, get)}>
           Trade {give ? ratios[give] : ''} for 1
         </Button>
-        <Text size="xs" c="dimmed">Ratios include any harbors you've built on.</Text>
+        <Text size="sm" c="dimmed">Ratios include any harbors you've built on.</Text>
       </Stack>
     </Modal>
   );
@@ -151,13 +136,13 @@ export function TradeBox({ G, me, pk, moves, nameOf, onCounter }: Common & { onC
             const r = t.responses[p];
             return (
               <Group key={p} gap={6} justify="space-between" wrap="nowrap">
-                <Group gap={6} wrap="nowrap"><span className="dot" style={{ background: playerColor(p) }} /><Text size="sm">{nameOf(p)}</Text></Group>
-                {!r && <Badge color="gray" variant="light">thinking…</Badge>}
+                <Group gap={6} wrap="nowrap"><Dot pid={p} /><Text size="sm">{nameOf(p)}</Text></Group>
+                {!r && <Badge variant="default">thinking…</Badge>}
                 {r?.type === 'decline' && <Badge color="red" variant="light">declined</Badge>}
                 {r?.type === 'accept' && <Button size="compact-sm" onClick={() => moves.confirmTrade(t.id, p)}>Trade</Button>}
                 {r?.type === 'counter' && (
                   <Stack gap={2} align="flex-end">
-                    <Text size="xs">Counter: you give <BundleView bundle={r.give} resources={pk.resources} size={13} /> get <BundleView bundle={r.want} resources={pk.resources} size={13} /></Text>
+                    <Text size="sm" component="div">Counter: you give <BundleView bundle={r.give} resources={pk.resources} /> get <BundleView bundle={r.want} resources={pk.resources} /></Text>
                     <Button size="compact-sm" variant="light" onClick={() => moves.confirmTrade(t.id, p)}
                       disabled={!Object.entries(r.give).every(([k, n]) => (hand[k] ?? 0) >= n)}>Accept counter</Button>
                   </Stack>
@@ -178,30 +163,33 @@ export function TradeBox({ G, me, pk, moves, nameOf, onCounter }: Common & { onC
       <Group gap={6} wrap="nowrap"><Text size="sm">You get</Text><BundleView bundle={t.give} resources={pk.resources} /></Group>
       <Group gap={6} wrap="nowrap"><Text size="sm">You give</Text><BundleView bundle={t.want} resources={pk.resources} /></Group>
       <Group gap="xs" mt="xs">
-        <Button size="compact-sm" disabled={!canAccept} variant={mine?.type === 'accept' ? 'filled' : 'light'} onClick={() => moves.respondTrade(t.id, { type: 'accept' })}>Accept</Button>
-        <Button size="compact-sm" color="red" variant={mine?.type === 'decline' ? 'filled' : 'light'} onClick={() => moves.respondTrade(t.id, { type: 'decline' })}>Decline</Button>
-        <Button size="compact-sm" color="gray" variant={mine?.type === 'counter' ? 'filled' : 'light'} onClick={onCounter}>Counter</Button>
+        <Button size="compact-md" disabled={!canAccept} variant={!mine || mine.type === 'accept' ? 'filled' : 'default'} aria-pressed={mine?.type === 'accept'} onClick={() => moves.respondTrade(t.id, { type: 'accept' })}>Accept</Button>
+        <Button size="compact-md" variant={mine?.type === 'decline' ? 'filled' : 'default'} aria-pressed={mine?.type === 'decline'} onClick={() => moves.respondTrade(t.id, { type: 'decline' })}>Decline</Button>
+        <Button size="compact-md" variant={mine?.type === 'counter' ? 'filled' : 'default'} aria-pressed={mine?.type === 'counter'} onClick={onCounter}>Counter</Button>
       </Group>
-      {!canAccept && <Text size="xs" c="dimmed">You don't have what they're asking for.</Text>}
+      {!canAccept && <Text size="sm" c="dimmed">You don't have what they're asking for.</Text>}
     </div>
   );
 }
 
 export function EndDialog({ G, nameOf, onHome }: { G: GameState; nameOf: (p: PID) => string; onHome: () => void }) {
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(false);
+  // leaves time for the winning move and the confetti
+  useEffect(() => { if (G.winner) { const t = setTimeout(() => setOpen(true), calm() ? 0 : 2600); return () => clearTimeout(t); } }, [G.winner]);
   if (!G.winner) return null;
   const ranked = [...G.order].sort((a, b) => totalVP(G, b) - totalVP(G, a));
   return (
     <Modal opened={open} onClose={() => setOpen(false)} centered title={<b>Game over</b>}>
       <Stack align="center">
-        <Title order={2} style={{ color: playerColor(G.winner) }}>🏆 {nameOf(G.winner)} wins!</Title>
+        <Icon id="trophy" size={96} />
+        <Title order={2}>{nameOf(G.winner)} wins!</Title>
         {ranked.map((p) => (
           <Group key={p} justify="space-between" w="100%">
-            <Group gap={6}><span className="dot" style={{ background: playerColor(p) }} />{nameOf(p)}</Group>
-            <Text fw={700}>{totalVP(G, p)} pts</Text>
+            <Group gap={8}><Dot pid={p} size={24} />{nameOf(p)}</Group>
+            <Text fw={700}>{totalVP(G, p)} points</Text>
           </Group>
         ))}
-        <Group><Button variant="light" onClick={() => setOpen(false)}>View board</Button><Button onClick={onHome}>New game</Button></Group>
+        <Group><Button variant="default" onClick={() => setOpen(false)}>View board</Button><Button onClick={onHome}>New game</Button></Group>
       </Stack>
     </Modal>
   );

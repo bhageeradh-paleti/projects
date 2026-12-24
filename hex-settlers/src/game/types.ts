@@ -107,7 +107,21 @@ export type TradeResponse =
 /** give/want are always from the active player's point of view. */
 export interface Trade { id: number; give: Bundle; want: Bundle; responses: Record<PID, TradeResponse> }
 
-export interface LogEntry { pid?: PID; text: string }
+/** What happened, for the client's animations and sounds. Every player sees these, so never put a hidden card in one. */
+export type GameEvent =
+  | { k: 'roll'; dice: [number, number] }
+  | { k: 'gain'; cards: Bundle }
+  | { k: 'build'; piece: PieceRole; at: string }
+  | { k: 'discard'; n: number }
+  | { k: 'robber'; hex: string; victim?: PID }
+  | { k: 'buy' }
+  | { k: 'play'; card: string }
+  | { k: 'trade'; with?: PID; give: Bundle; get: Bundle }
+  | { k: 'award'; award: 'road' | 'army' }
+  | { k: 'win' };
+
+/** n counts up by 1 per line and never restarts; old lines are dropped, so spot new ones by n, not by the log's length. */
+export interface LogEntry { n: number; pid?: PID; text: string; ev?: GameEvent }
 
 export interface GameState {
   packId: string;
