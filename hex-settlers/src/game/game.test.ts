@@ -420,7 +420,8 @@ describe('events (drive the client\'s animations and sounds)', () => {
   it('describes what happened', () => {
     const { G, call, random } = newGame(2, 5);
     setupAll(G, call, random);
-    expect(kinds(G)).toEqual(Array(8).fill('build'));
+    expect(kinds(G).filter((k) => k === 'build')).toHaveLength(8);
+    expect(kinds(G).filter((k) => k === 'gain')).toHaveLength(2); // the second village pays out
     call('roll', G.turn);
     const roll = G.log.find((e) => e.ev?.k === 'roll')!;
     expect(roll).toMatchObject({ pid: G.turn, ev: { k: 'roll', dice: G.dice } });

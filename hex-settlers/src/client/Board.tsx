@@ -1,8 +1,7 @@
 import { useMemo } from 'react';
 import { graphOf, parseHex, vertexPx } from '../game/hex';
 import type { GameState } from '../game/types';
-import { boundsOf, HarborMark, HexTile, hexPoints, Robber, S, Town, usePanZoom, Village, ZoomControls } from './svg';
-import { playerColor } from './theme';
+import { boundsOf, Building, edgePath, HarborMark, HexTile, hexPoints, Island, Road, Robber, S, usePanZoom, Waves, ZoomControls } from './svg';
 
 export interface Targets { vertices?: string[]; edges?: string[]; hexes?: string[] }
 
@@ -18,32 +17,24 @@ export function Board({ G, targets, onVertex, onEdge, onHex, color }: {
   const bounds = useMemo(() => boundsOf(G.board.hexes), [G.board.key]); // eslint-disable-line react-hooks/exhaustive-deps
   const pz = usePanZoom(bounds);
   const [rq, rr] = parseHex(G.robber);
-  const lastDice = G.dice ? G.dice[0] + G.dice[1] : null;
+  // the board itself never changes during a game, so moves don't redraw it
+  const scenery = useMemo(() => (
+    <>
+      <Waves box={bounds} />
+      <Island hexes={G.board.hexes} />
+      {G.board.harbors.map((h, i) => <HarborMark key={i} {...h} />)}
+      {G.board.hexes.map((h) => <HexTile key={h.id} q={h.q} r={h.r} terrain={h.terrain} number={h.number} />)}
+    </>
+  ), [bounds]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className="board-wrap">
-      <svg ref={pz.ref} viewBox={pz.viewBox} className="board sea" {...pz.handlers} role="img" aria-label="Game board">
-        {G.board.hexes.map((h) => (
-          <g key={h.id} className={lastDice && h.number === lastDice && G.step !== 'roll' ? 'hex-hit' : undefined}>
-            <HexTile q={h.q} r={h.r} terrain={h.terrain} number={h.number} />
-          </g>
-        ))}
-        {G.board.harbors.map((h, i) => <HarborMark key={i} {...h} />)}
+      <svg ref={pz.ref} viewBox={pz.viewBox} className="board sea" {...pz.handlers} role="group" aria-label="Game board">
+        {scenery}
+        {Object.entries(G.roads).map(([e, owner]) => <Road key={e} at={e} pid={owner} />)}
+        {Object.entries(G.buildings).map(([v, b]) => <Building key={v} kind={b.kind} at={v} pid={b.owner} />)}
+        <g data-fx />
         <Robber q={rq} r={rr} />
-
-        {Object.entries(G.roads).map(([e, owner]) => {
-          const [a, b] = [g.edges[e].a, g.edges[e].b].map((v) => vertexPx(v, S));
-          return (
-            <g key={e}>
-              <line x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke="#1b1b1b" strokeWidth={11} strokeLinecap="round" />
-              <line x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke={playerColor(owner)} strokeWidth={7} strokeLinecap="round" />
-            </g>
-          );
-        })}
-        {Object.entries(G.buildings).map(([v, b]) => {
-          const [x, y] = vertexPx(v, S);
-          return b.kind === 'town' ? <Town key={v} x={x} y={y} color={playerColor(b.owner)} /> : <Village key={v} x={x} y={y} color={playerColor(b.owner)} />;
-        })}
 
         {/* clickable targets on top */}
         {targets.hexes?.map((id) => {
@@ -54,8 +45,9 @@ export function Board({ G, targets, onVertex, onEdge, onHex, color }: {
           const [a, b] = [g.edges[e].a, g.edges[e].b].map((v) => vertexPx(v, S));
           return (
             <g key={e} className="target-edge" onClick={() => onEdge?.(e)} style={{ ['--c' as string]: color }}>
-              <line x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} className="hit" />
-              <line x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} className="mark" />
+              <path d={edgePath(a, b, 0.1)} className="hit" />
+              <path d={edgePath(a, b, 0.24)} className="rim" />
+              <path d={edgePath(a, b, 0.24)} className="mark" />
             </g>
           );
         })}
@@ -63,8 +55,8 @@ export function Board({ G, targets, onVertex, onEdge, onHex, color }: {
           const [x, y] = vertexPx(v, S);
           return (
             <g key={v} className="target-vertex" onClick={() => onVertex?.(v)} style={{ ['--c' as string]: color }}>
-              <circle cx={x} cy={y} r={16} className="hit" />
-              <circle cx={x} cy={y} r={8} className="mark" />
+              <circle cx={x} cy={y} r={18} className="hit" />
+              <circle cx={x} cy={y} r={9} className="mark" />
             </g>
           );
         })}
@@ -73,4 +65,3 @@ export function Board({ G, targets, onVertex, onEdge, onHex, color }: {
     </div>
   );
 }
-

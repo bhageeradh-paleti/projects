@@ -5,6 +5,7 @@ import { BUILTIN_MAPS, validateMap } from '../game/maps';
 import { PACKS } from '../game/packs';
 import { loadSavedMaps, lobby, navigate, rememberedName, rememberName, setSeat } from './api';
 import { MapPreview } from './svg';
+import { Icon } from './ui';
 
 export function Home() {
   const saved = useMemo(loadSavedMaps, []);
@@ -56,21 +57,21 @@ export function Home() {
       <Stack maw={980} mx="auto" p="lg" gap="lg">
         <Group justify="space-between" align="flex-end">
           <div>
-            <Title className="logo">⬢ Hex Settlers</Title>
+            <Title className="logo"><Icon id="logo" size={56} />Hex Settlers</Title>
             <Text c="dimmed">Build, trade and settle a hex island with friends, each on your own device.</Text>
           </div>
-          <Button variant="light" onClick={() => navigate('/editor')}>🗺️ Map editor</Button>
+          <Button variant="light" leftSection={<Icon id="map" size={26} />} onClick={() => navigate('/editor')}>Map editor</Button>
         </Group>
 
         <SimpleGrid cols={{ base: 1, md: 2 }} spacing="lg">
-          <Card withBorder shadow="sm" padding="lg">
+          <Card withBorder padding="lg">
             <Stack>
               <Title order={3}>New game</Title>
               <TextInput label="Your name" value={name} maxLength={20} onChange={(e) => setName(e.currentTarget.value)} />
               <Select label="Content pack" value={packId} allowDeselect={false}
                 onChange={(v) => { setPackId(v!); setVp(PACKS[v!].rules.victoryTarget); }}
                 data={Object.values(PACKS).map((p) => ({ value: p.id, label: p.name }))} />
-              <Text size="xs" c="dimmed" mt={-8}>{PACKS[packId].description}</Text>
+              <Text size="sm" c="dimmed" mt={-8}>{PACKS[packId].description}</Text>
               <Select label="Map" value={mapIdx} allowDeselect={false} onChange={(v) => setMapIdx(v!)}
                 data={['Built-in', 'My maps'].map((group) => ({
                   group,
@@ -86,16 +87,16 @@ export function Home() {
               {check.errors.length > 0 && <Alert color="red" title="This map can't be used with this pack">{check.errors.join('. ')}</Alert>}
               {error && <Alert color="red">{error}</Alert>}
               <Button size="md" onClick={create} loading={busy} disabled={!name.trim() || check.errors.length > 0}>Create game</Button>
-              <Text size="xs" c="dimmed">You'll get a link to send to your friends. Start once everyone has joined, or start early with fewer players.</Text>
+              <Text size="sm" c="dimmed">You'll get a link to send to your friends. Start once everyone has joined, or start early with fewer players.</Text>
             </Stack>
           </Card>
 
           <Stack>
-            <Card withBorder shadow="sm" padding="lg">
+            <Card withBorder padding="lg">
               <Text fw={600} mb="xs">{map.name}</Text>
               <MapPreview map={map} height={240} />
             </Card>
-            <Card withBorder shadow="sm" padding="lg">
+            <Card withBorder padding="lg">
               <Stack>
                 <Title order={3}>Join a game</Title>
                 <Group align="flex-end">
@@ -107,9 +108,9 @@ export function Home() {
             </Card>
           </Stack>
         </SimpleGrid>
-        <Text size="xs" c="dimmed" ta="center">
+        <Text size="sm" c="dimmed" ta="center">
           Free server: if nobody has played for a while it takes up to a minute to wake up. Games in progress are lost if the server restarts.{' '}
-          <Anchor size="xs" href="https://boardgame.io" target="_blank">Powered by boardgame.io</Anchor>
+          <Anchor size="sm" href="https://boardgame.io" target="_blank">Powered by boardgame.io</Anchor>
         </Text>
       </Stack>
     </div>

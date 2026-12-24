@@ -6,7 +6,7 @@ import { autoHarbors, BUILTIN_MAPS, validateMap } from '../game/maps';
 import { PACKS } from '../game/packs';
 import type { MapDef, NumberCell } from '../game/types';
 import { loadSavedMaps, navigate, storeSavedMaps } from './api';
-import { boundsOf, HarborMark, HexTile, hexPoints, Robber, S, usePanZoom, ZoomControls } from './svg';
+import { boundsOf, edgePath, HarborMark, HexTile, hexPoints, Island, Robber, S, usePanZoom, Waves, ZoomControls } from './svg';
 import { Icon } from './ui';
 
 type Tool =
@@ -110,7 +110,7 @@ export function Editor() {
 
   const tally = map.hexes.reduce<Record<string, number>>((acc, h) => ((acc[h.terrain] = (acc[h.terrain] ?? 0) + 1), acc), {});
   const toolBtn = (active: boolean, label: React.ReactNode, onClick: () => void, title: string) => (
-    <Tooltip label={title} key={title}><Button size="compact-md" variant={active ? 'filled' : 'light'} color="gray" onClick={onClick}>{label}</Button></Tooltip>
+    <Tooltip label={title} key={title}><button type="button" className={`tool ${active ? 'on' : ''}`} aria-label={title} aria-pressed={active} onClick={onClick}><span>{label}</span></button></Tooltip>
   );
 
   return (
@@ -125,19 +125,19 @@ export function Editor() {
             <Text fw={600} size="sm">Terrain brush</Text>
             <Group gap={6}>
               {[...pk.terrains.map((t) => ({ id: t.id, name: t.name })), { id: 'random', name: 'Random terrain' }].map((t) =>
-                toolBtn(tool.kind === 'terrain' && tool.terrain === t.id, <Icon id={t.id} />, () => setTool({ kind: 'terrain', terrain: t.id }), t.name))}
-              {toolBtn(tool.kind === 'erase', '🧽', () => setTool({ kind: 'erase' }), 'Erase (hexes and harbors)')}
+                toolBtn(tool.kind === 'terrain' && tool.terrain === t.id, <Icon id={t.id} size={36} />, () => setTool({ kind: 'terrain', terrain: t.id }), t.name))}
+              {toolBtn(tool.kind === 'erase', <Icon id="eraser" size={30} />, () => setTool({ kind: 'erase' }), 'Erase (hexes and harbors)')}
             </Group>
             <Text fw={600} size="sm">Number tokens</Text>
             <Group gap={6}>
               {NUMBERS.map((n) => toolBtn(tool.kind === 'number' && tool.number === n,
-                n === null ? '∅' : n === 'random' ? '?' : <span style={{ color: n === 6 || n === 8 ? '#c62828' : undefined }}>{n}</span>,
+                n === null ? '∅' : n === 'random' ? '?' : n,
                 () => setTool({ kind: 'number', number: n }), n === null ? 'No number' : n === 'random' ? 'Random number' : `Number ${n}`))}
             </Group>
             <Text fw={600} size="sm">Harbors <Text span size="xs" c="dimmed">(click a coast edge)</Text></Text>
             <Group gap={6}>
               {['3:1', 'random', ...pk.resources.map((r) => r.id)].map((k) => toolBtn(tool.kind === 'harbor' && tool.harbor === k,
-                k === '3:1' ? '3:1' : k === 'random' ? '?:1' : <><Icon id={k} />2:1</>, () => setTool({ kind: 'harbor', harbor: k }),
+                k === '3:1' ? '3:1' : k === 'random' ? '?:1' : <><Icon id={k} size={26} />2:1</>, () => setTool({ kind: 'harbor', harbor: k }),
                 k === '3:1' ? 'Any resource 3:1' : k === 'random' ? 'Random harbor' : `${pk.resources.find((r) => r.id === k)?.name} 2:1`))}
             </Group>
             <Group gap={6} align="flex-end">
@@ -145,7 +145,7 @@ export function Editor() {
               <Button size="xs" variant="light" onClick={() => update((m) => { m.harbors = autoHarbors(m.hexes, Number(harborCount)); })}>Place</Button>
               <Button size="xs" variant="subtle" onClick={() => update((m) => { m.harbors = []; })}>Clear</Button>
             </Group>
-            {toolBtn(tool.kind === 'robber', `🥷 Bandit start`, () => setTool({ kind: 'robber' }), 'Where the bandit starts (default: first desert)')}
+            {toolBtn(tool.kind === 'robber', <><Icon id="bandit" size={26} />Bandit start</>, () => setTool({ kind: 'robber' }), 'Where the bandit starts (default: first desert)')}
 
             <Text fw={600} size="sm">Shuffle</Text>
             <Group gap={6}>
@@ -168,11 +168,11 @@ export function Editor() {
             </Group>
 
             <Group gap={6} mt="xs">
-              <Button onClick={saveMap} disabled={!map.name.trim()}>Save</Button>
+              <Button variant="light" onClick={saveMap} disabled={!map.name.trim()}>Save</Button>
               <Button variant="light" onClick={exportMap}>Export</Button>
               <FileButton onChange={importMap} accept="application/json,.json">{(props) => <Button variant="light" {...props}>Import</Button>}</FileButton>
             </Group>
-            <Button variant="filled" color="teal" disabled={check.errors.length > 0} onClick={() => { saveMap(); sessionStorage.setItem('hexsettlers.pick', map.name); navigate('/'); }}>
+            <Button disabled={check.errors.length > 0} onClick={() => { saveMap(); sessionStorage.setItem('hexsettlers.pick', map.name); navigate('/'); }}>
               Play this map
             </Button>
 
@@ -197,6 +197,8 @@ export function Editor() {
           onPointerDown={(e) => { pz.handlers.onPointerDown(e); if (e.button === 0) setPainting(true); }}
           onPointerUp={() => { pz.handlers.onPointerUp(); setPainting(false); }}
           onPointerLeave={() => setPainting(false)}>
+          <Waves box={gridBounds} />
+          <Island hexes={map.hexes} />
           {hexRange(GRID).map(([q, r]) => {
             const h = land.get(hexId(q, r));
             const paint = () => applyAt(q, r);
@@ -211,9 +213,10 @@ export function Editor() {
           {tool.kind === 'harbor' && coastEdges.map(({ q, r, side }) => {
             const [a, b] = sideEdge(q, r, side).split('|').map((v) => vertexPx(v, S));
             return (
-              <g key={`${q},${r},${side}`} className="target-edge" style={{ ['--c' as string]: '#0d47a1' }} onClick={() => toggleHarbor(q, r, side)}>
-                <line x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} className="hit" />
-                <line x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} className="mark" />
+              <g key={`${q},${r},${side}`} className="target-edge" style={{ ['--c' as string]: 'var(--card)' }} onClick={() => toggleHarbor(q, r, side)}>
+                <path d={edgePath(a, b, 0.1)} className="hit" />
+                <path d={edgePath(a, b)} className="rim" />
+                <path d={edgePath(a, b)} className="mark" />
               </g>
             );
           })}
@@ -221,13 +224,13 @@ export function Editor() {
         <ZoomControls zoom={pz.zoom} reset={pz.reset} />
         <div className="editor-status">
           <Group gap={6} wrap="wrap">
-            <Badge variant="light">{map.hexes.length} hexes</Badge>
-            <Badge variant="light">{map.harbors.length} harbors</Badge>
-            {Object.entries(tally).map(([t, n]) => <Badge key={t} variant="outline" color="gray" leftSection={<Icon id={t} size={12} />}>{n}</Badge>)}
+            <Badge variant="default" size="lg">{map.hexes.length} hexes</Badge>
+            <Badge variant="default" size="lg">{map.harbors.length} harbors</Badge>
+            {Object.entries(tally).map(([t, n]) => <Badge key={t} variant="default" size="lg" leftSection={<Icon id={t} size={18} />}>{n}</Badge>)}
           </Group>
           {check.errors.map((e) => <Alert key={e} color="red" p={6} mt={6}>{e}</Alert>)}
           {check.warnings.slice(0, 4).map((w) => <Alert key={w} color="yellow" p={6} mt={6}>{w}</Alert>)}
-          {!check.errors.length && <Text size="xs" c="dimmed" mt={4}>Ready to play. "?" cells are dealt at random from the pack's tile set when a game starts. Right-drag to pan, scroll to zoom.</Text>}
+          {!check.errors.length && <Text size="sm" c="dimmed" mt={4}>Ready to play. "?" cells are dealt at random from the pack's tile set when a game starts. Right-drag to pan, scroll to zoom.</Text>}
         </div>
       </main>
     </div>

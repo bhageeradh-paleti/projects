@@ -67,6 +67,7 @@ function rescore(G: GameState, update: () => void) {
 function doSetupVillage(G: GameState, pid: PID, v: string) {
   G.buildings[v] = { owner: pid, kind: 'village' };
   G.lastVillage = v;
+  log(G, pid, 'placed a village', { k: 'build', piece: 'village', at: v });
   if (G.setupIndex >= G.order.length) {
     const p = pack(G);
     const gain: Bundle = {};
@@ -75,8 +76,8 @@ function doSetupVillage(G: GameState, pid: PID, v: string) {
       if (res && G.bank[res] > (gain[res] ?? 0)) gain[res] = (gain[res] ?? 0) + 1;
     }
     move(G.bank, hand(G, pid), gain);
-    log(G, pid, `placed a village and got ${fmtBundle(G, gain)}`, { k: 'build', piece: 'village', at: v });
-  } else log(G, pid, 'placed a village', { k: 'build', piece: 'village', at: v });
+    if (count(gain)) log(G, pid, `got ${fmtBundle(G, gain)}`, { k: 'gain', cards: gain });
+  }
   G.step = 'place-road';
 }
 
