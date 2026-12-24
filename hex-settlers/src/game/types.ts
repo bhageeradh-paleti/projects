@@ -1,0 +1,142 @@
+// Shared types for client and server.
+
+export type PID = string;
+export type Bundle = Record<string, number>; // resourceId -> count
+
+export interface ResourceDef { id: string; name: string }
+export interface TerrainDef { id: string; name: string; produces: string | null }
+
+export type PieceRole = 'road' | 'village' | 'town';
+export interface PieceDef { name: string; cost: Bundle; vp: number; limit: number; produce?: number }
+
+/** What the UI must ask before a card's effect runs. The server checks the answer. */
+export type Prompt =
+  | { type: 'none' }
+  | { type: 'resource' }
+  | { type: 'resources'; count: number }
+  | { type: 'player' };
+
+export interface CardApi {
+  pid: PID;
+  give(pid: PID, bundle: Bundle): void; // from bank (caller checked availability)
+  takeFromAll(resource: string): number; // every other player hands over all of it
+  stealRandom(from: PID, count: number): number;
+  startRobber(): void;
+  grantFreeRoads(n: number): void;
+  log(text: string): void;
+}
+
+export interface DevCardDef {
+  id: string;
+  name: string;
+  text: string;
+  count: number;
+  vp?: number; // victory-point card: never played, counts while held
+  army?: boolean; // counts toward the army award
+  prompt?: Prompt;
+  /** Return an error string to reject the play (e.g. bank can't pay). */
+  effect?: (api: CardApi, choice: unknown, G: GameState) => string | void;
+}
+
+export interface Pool {
+  terrains?: Record<string, number>;
+  numbers?: number[];
+  harbors?: string[];
+}
+
+export interface Pack {
+  id: string;
+  name: string;
+  description: string;
+  resources: ResourceDef[];
+  terrains: TerrainDef[];
+  pieces: Record<PieceRole, PieceDef>;
+  devCardCost: Bundle;
+  devCards: DevCardDef[];
+  rules: {
+    victoryTarget: number;
+    bankPerResource: number;
+    discardLimit: number; // hands above this discard half on a 7
+    bankRatio: number;
+    genericHarborRatio: number;
+    specificHarborRatio: number;
+    longestRoadMin: number;
+    largestArmyMin: number;
+    awardVP: number;
+  };
+  awards: { road: string; army: string };
+  robberName: string;
+  defaultPool: Required<Pool>; // used to resolve "random" cells on maps without a pool
+}
+
+// ---------- maps ----------
+export type TerrainCell = string; // terrain id or 'random'
+export type NumberCell = number | 'random' | null;
+export interface MapHex { q: number; r: number; terrain: TerrainCell; number: NumberCell }
+export interface MapHarbor { q: number; r: number; side: number; kind: string } // '3:1' | resourceId | 'random'
+export interface MapDef {
+  name: string;
+  hexes: MapHex[];
+  harbors: MapHarbor[];
+  robber?: { q: number; r: number };
+  pool?: Pool;
+}
+
+// ---------- game state ----------
+export interface BoardHex { id: string; q: number; r: number; terrain: string; number: number | null }
+export interface BoardHarbor { q: number; r: number; side: number; kind: string }
+export interface Board { key: string; hexes: BoardHex[]; harbors: BoardHarbor[] }
+
+export interface OwnedDev { id: string; boughtTurn: number }
+export interface PlayerState {
+  hand: Bundle | null; // null in another player's view
+  handCount: number;
+  dev: OwnedDev[] | null; // null in another player's view
+  devCount: number;
+  knights: number;
+  hiddenVP: number; // VP cards held; 0 in another player's view until game over
+}
+
+export type Step = 'lobby' | 'place-village' | 'place-road' | 'roll' | 'discard' | 'robber' | 'main' | 'over';
+
+export type TradeResponse =
+  | { type: 'accept' }
+  | { type: 'decline' }
+  | { type: 'counter'; give: Bundle; want: Bundle };
+
+/** give/want are always from the active player's point of view. */
+export interface Trade { id: number; give: Bundle; want: Bundle; responses: Record<PID, TradeResponse> }
+
+export interface LogEntry { pid?: PID; text: string }
+
+export interface GameState {
+  packId: string;
+  vpTarget: number;
+  board: Board;
+  robber: string; // hex id
+  order: PID[]; // seated players in turn order
+  players: Record<PID, PlayerState>;
+  bank: Bundle;
+  devDeck: string[]; // emptied (length kept in devDeckCount) in player views
+  devDeckCount: number;
+  roads: Record<string, PID>; // edgeId -> owner
+  buildings: Record<string, { owner: PID; kind: 'village' | 'town' }>; // vertexId -> building
+  step: Step;
+  turn: PID; // active player
+  turnNo: number;
+  setupIndex: number;
+  lastVillage: string | null; // setup: the road must touch it
+  dice: [number, number] | null;
+  devPlayed: boolean;
+  freeRoads: number;
+  pendingDiscard: Record<PID, number>;
+  resumeStep: 'roll' | 'main';
+  longestRoad: { holder: PID | null; length: number };
+  largestArmy: { holder: PID | null; size: number };
+  trade: Trade | null;
+  tradeSeq: number;
+  log: LogEntry[];
+  winner: PID | null;
+}
+
+export interface SetupData { packId: string; map: MapDef; vpTarget?: number }

@@ -1,0 +1,15 @@
+# Render blueprint: New + > Blueprint, pick this repo. One free web service runs the game server and serves the client.
+services:
+  - type: web
+    name: hex-settlers
+    runtime: node
+    plan: free
+    rootDir: hex-settlers
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "22"
