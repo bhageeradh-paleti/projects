@@ -9,7 +9,7 @@ import {
   cantBuild, cleanBundle, count, graph, handSize, harborRatios, has, legalRoads, legalSetupRoads, legalSetupVillages,
   legalTowns, legalVillages, move, pack, robberHexes, robberVictims, setupPlayer, totalVP, updateLargestArmy, updateLongestRoad,
 } from './rules';
-import type { Bundle, CardApi, GameState, PID, PlayerState, SetupData, TradeResponse } from './types';
+import type { Bundle, CardApi, GameEvent, GameState, PID, PlayerState, SetupData, TradeResponse } from './types';
 
 export const GAME_NAME = 'hex-settlers';
 
@@ -17,8 +17,8 @@ export interface Random { D6(): number; Number(): number; Shuffle<T>(a: T[]): T[
 interface MoveCtx { G: GameState; ctx: Ctx; playerID: PID; random: Random }
 
 const LOG_MAX = 300;
-function log(G: GameState, pid: PID | undefined, text: string) {
-  G.log.push({ pid, text });
+function log(G: GameState, pid: PID | undefined, text: string, ev?: GameEvent) {
+  G.log.push({ n: (G.log.at(-1)?.n ?? -1) + 1, pid, text, ev });
   if (G.log.length > LOG_MAX) G.log.splice(0, G.log.length - LOG_MAX);
 }
 const resName = (G: GameState, r: string) => pack(G).resources.find((x) => x.id === r)?.name ?? r;
@@ -48,7 +48,18 @@ function checkWin(G: GameState) {
     G.winner = G.turn;
     G.step = 'over';
     G.trade = null;
-    log(G, G.turn, `wins with ${totalVP(G, G.turn)} points!`);
+    log(G, G.turn, `wins with ${totalVP(G, G.turn)} points!`, { k: 'win' });
+  }
+}
+
+/** Runs a scoring update and announces an award that changed hands. */
+function rescore(G: GameState, update: () => void) {
+  const before = { road: G.longestRoad.holder, army: G.largestArmy.holder };
+  update();
+  const after = { road: G.longestRoad.holder, army: G.largestArmy.holder };
+  for (const award of ['road', 'army'] as const) {
+    const pid = after[award];
+    if (pid && pid !== before[award]) log(G, pid, `now holds ${pack(G).awards[award]}`, { k: 'award', award });
   }
 }
 
@@ -64,14 +75,15 @@ function doSetupVillage(G: GameState, pid: PID, v: string) {
       if (res && G.bank[res] > (gain[res] ?? 0)) gain[res] = (gain[res] ?? 0) + 1;
     }
     move(G.bank, hand(G, pid), gain);
-    log(G, pid, `placed a village and got ${fmtBundle(G, gain)}`);
-  } else log(G, pid, 'placed a village');
+    log(G, pid, `placed a village and got ${fmtBundle(G, gain)}`, { k: 'build', piece: 'village', at: v });
+  } else log(G, pid, 'placed a village', { k: 'build', piece: 'village', at: v });
   G.step = 'place-road';
 }
 
 function doSetupRoad(G: GameState, pid: PID, e: string) {
   G.roads[e] = pid;
   G.lastVillage = null;
+  log(G, pid, 'placed a road', { k: 'build', piece: 'road', at: e });
   G.setupIndex++;
   if (G.setupIndex === G.order.length * 2) {
     G.turn = G.order[0];
@@ -109,7 +121,7 @@ function produce(G: GameState, sum: number) {
   }
   for (const [pid, b] of Object.entries(gains)) {
     move(G.bank, hand(G, pid), b);
-    log(G, pid, `got ${fmtBundle(G, b)}`);
+    log(G, pid, `got ${fmtBundle(G, b)}`, { k: 'gain', cards: b });
   }
 }
 
@@ -117,7 +129,7 @@ function doRoll(G: GameState, random: Random) {
   const d: [number, number] = [random.D6(), random.D6()];
   G.dice = d;
   const sum = d[0] + d[1];
-  log(G, G.turn, `rolled ${sum}`);
+  log(G, G.turn, `rolled ${sum}`, { k: 'roll', dice: d });
   if (sum === 7) {
     const limit = pack(G).rules.discardLimit;
     G.pendingDiscard = {};
@@ -133,7 +145,7 @@ function doRoll(G: GameState, random: Random) {
 function doDiscard(G: GameState, pid: PID, b: Bundle) {
   move(hand(G, pid), G.bank, b);
   delete G.pendingDiscard[pid];
-  log(G, pid, `discarded ${count(b)} cards`);
+  log(G, pid, `discarded ${count(b)} cards`, { k: 'discard', n: count(b) });
   if (!Object.keys(G.pendingDiscard).length) G.step = 'robber';
 }
 
@@ -141,8 +153,8 @@ function doRobber(G: GameState, pid: PID, hex: string, victim: PID | undefined, 
   G.robber = hex;
   if (victim) {
     stealRandom(G, victim, pid, 1, random);
-    log(G, pid, `moved the ${pack(G).robberName} and stole a card`);
-  } else log(G, pid, `moved the ${pack(G).robberName}`);
+    log(G, pid, `moved the ${pack(G).robberName} and stole a card`, { k: 'robber', hex, victim });
+  } else log(G, pid, `moved the ${pack(G).robberName}`, { k: 'robber', hex });
   G.step = G.resumeStep;
 }
 
@@ -261,8 +273,8 @@ export const moves = {
     if (G.freeRoads > 0) G.freeRoads--;
     else move(hand(G, playerID), G.bank, pack(G).pieces.road.cost);
     G.roads[e] = playerID;
-    log(G, playerID, `built a ${pack(G).pieces.road.name.toLowerCase()}`);
-    updateLongestRoad(G);
+    log(G, playerID, `built a ${pack(G).pieces.road.name.toLowerCase()}`, { k: 'build', piece: 'road', at: e });
+    rescore(G, () => updateLongestRoad(G));
     checkWin(G);
   },
 
@@ -270,8 +282,8 @@ export const moves = {
     if (cantBuild(G, playerID, 'village') || !legalVillages(G, playerID).includes(v)) return INVALID_MOVE;
     move(hand(G, playerID), G.bank, pack(G).pieces.village.cost);
     G.buildings[v] = { owner: playerID, kind: 'village' };
-    log(G, playerID, `built a ${pack(G).pieces.village.name.toLowerCase()}`);
-    updateLongestRoad(G); // a new village can cut someone's road
+    log(G, playerID, `built a ${pack(G).pieces.village.name.toLowerCase()}`, { k: 'build', piece: 'village', at: v });
+    rescore(G, () => updateLongestRoad(G)); // a new village can cut someone's road
     checkWin(G);
   },
 
@@ -279,7 +291,7 @@ export const moves = {
     if (cantBuild(G, playerID, 'town') || !legalTowns(G, playerID).includes(v)) return INVALID_MOVE;
     move(hand(G, playerID), G.bank, pack(G).pieces.town.cost);
     G.buildings[v] = { owner: playerID, kind: 'town' };
-    log(G, playerID, `upgraded to a ${pack(G).pieces.town.name.toLowerCase()}`);
+    log(G, playerID, `upgraded to a ${pack(G).pieces.town.name.toLowerCase()}`, { k: 'build', piece: 'town', at: v });
     checkWin(G);
   },
 
@@ -291,7 +303,7 @@ export const moves = {
     const pl = G.players[playerID];
     pl.dev!.push({ id, boughtTurn: G.turnNo });
     pl.hiddenVP += pack(G).devCards.find((c) => c.id === id)?.vp ?? 0;
-    log(G, playerID, 'bought a development card');
+    log(G, playerID, 'bought a development card', { k: 'buy' });
     checkWin(G);
   },
 
@@ -309,18 +321,18 @@ export const moves = {
       : pr.type === 'resources' ? Array.isArray(choice) && choice.length === pr.count && choice.every((c) => res.has(c))
       : typeof choice === 'string' && choice !== playerID && G.order.includes(choice);
     if (!ok) return INVALID_MOVE;
-    const at = G.log.length;
-    log(G, playerID, `played ${def.name}`);
+    const before = [...G.log];
+    log(G, playerID, `played ${def.name}`, { k: 'play', card: cardId });
     const err = def.effect?.(cardApi(G, playerID, random), choice, G);
     if (typeof err === 'string') {
-      G.log.splice(at); // boardgame.io discards the draft anyway; this keeps direct callers clean
+      G.log = before; // boardgame.io discards the draft anyway; this keeps direct callers clean
       return INVALID_MOVE;
     }
     pl.dev!.splice(idx, 1);
     G.devPlayed = true;
     if (def.army) {
       pl.knights++;
-      updateLargestArmy(G, playerID);
+      rescore(G, () => updateLargestArmy(G, playerID));
     }
     checkWin(G);
   },
@@ -331,7 +343,7 @@ export const moves = {
     if (!ratio || (hand(G, playerID)[give] ?? 0) < ratio || !(G.bank[get] > 0)) return INVALID_MOVE;
     move(hand(G, playerID), G.bank, { [give]: ratio });
     move(G.bank, hand(G, playerID), { [get]: 1 });
-    log(G, playerID, `traded ${ratio} ${resName(G, give)} with the bank for 1 ${resName(G, get)}`);
+    log(G, playerID, `traded ${ratio} ${resName(G, give)} with the bank for 1 ${resName(G, get)}`, { k: 'trade', give: { [give]: ratio }, get: { [get]: 1 } });
   },
 
   offerTrade({ G, playerID }: MoveCtx, give: unknown, want: unknown) {
@@ -367,7 +379,7 @@ export const moves = {
     if (!has(hand(G, playerID), deal.give) || !has(hand(G, partner), deal.want)) return INVALID_MOVE;
     move(hand(G, playerID), hand(G, partner), deal.give);
     move(hand(G, partner), hand(G, playerID), deal.want);
-    log(G, playerID, `traded ${fmtBundle(G, deal.give)} for ${fmtBundle(G, deal.want)}`);
+    log(G, playerID, `traded ${fmtBundle(G, deal.give)} for ${fmtBundle(G, deal.want)}`, { k: 'trade', with: partner, give: { ...deal.give }, get: { ...deal.want } });
     G.trade = null;
   },
 
@@ -431,7 +443,7 @@ export function createState(data: SetupData, random: Random): GameState {
     largestArmy: { holder: null, size: 0 },
     trade: null,
     tradeSeq: 0,
-    log: [{ text: 'Waiting for players to join…' }],
+    log: [{ n: 0, text: 'Waiting for players to join…' }],
     winner: null,
   };
 }

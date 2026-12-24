@@ -32,7 +32,7 @@ Things to know about the free tier:
 - **Rejoin link** (under *Invite & rejoin links*): opens your seat on another device or after clearing your browser. Keep it private.
 - If a player drops out for more than 60 seconds, the creator gets an **Auto-play** button. It skips that player's turn and handles their discards and bandit moves at random until they return.
 
-Rules: snake-order setup, production on dice rolls (with the bank-shortage rule), discarding half on a 7 if you hold more than 7 cards, the Bandit, 4:1 bank trades, 3:1 and 2:1 harbors, player trades with counter-offers, development cards (one per turn, not on the turn you bought it), Great Road (5+) and Strongest Guard (3+ Rangers) worth 2 points each. You can only win on your own turn.
+Rules: snake-order setup, production on dice rolls (with the bank-shortage rule), discarding half on a 7 if you hold more than 7 cards, the Bandit, 4:1 bank trades, 3:1 and 2:1 harbors, player trades with counter-offers, development cards (one per turn, not on the turn you bought it), Great Road (5+) and Bandit Chief (3+ Bandit cards) worth 2 points each. You can only win on your own turn.
 
 ## Custom content (packs)
 
@@ -49,7 +49,7 @@ To make one, copy `src/game/packs/frontier.ts` (an example that adds **Spice** a
 | `rules` | points to win, bank size, discard limit, trade ratios, award thresholds |
 | `defaultPool` | terrain, number and harbor sets used for `"random"` map cells |
 
-A development card has an optional `prompt`, which the UI asks before the card is played: `resource`, `resources` (count), or `player`. It also has an `effect(api, choice, G)`. The `api` offers `give`, `takeFromAll`, `stealRandom`, `startRobber`, `grantFreeRoads` and `log`. Return a string from `effect` to reject the play. Cards with `vp` are victory-point cards and are never played. Cards with `army: true` count toward Strongest Guard.
+A development card has an optional `prompt`, which the UI asks before the card is played: `resource`, `resources` (count), or `player`. It also has an `effect(api, choice, G)`. The `api` offers `give`, `takeFromAll`, `stealRandom`, `startRobber`, `grantFreeRoads` and `log`. Return a string from `effect` to reject the play. Cards with `vp` are victory-point cards and are never played. Cards with `army: true` count toward the army award (Bandit Chief in the base pack).
 
 Packs are code, so they ship with the app (redeploy after adding one). Uploading pack code through the browser is deliberately not supported, because it would run untrusted code on the server.
 

@@ -20,7 +20,7 @@ const LOOKS: Record<string, Look> = {
   grove: { color: '#e08e45', icon: '🌶️' },
   random: { color: '#cfd8dc', icon: '❓' },
   // development cards
-  ranger: { color: '#6a4c93', icon: '🏹' },
+  bandit: { color: '#6a4c93', icon: '🏹' },
   pathfinders: { color: '#8d6e63', icon: '🛤️' },
   harvest: { color: '#43a047', icon: '🎁' },
   requisition: { color: '#1565c0', icon: '📜' },

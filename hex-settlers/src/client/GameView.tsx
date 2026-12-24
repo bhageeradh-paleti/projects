@@ -51,11 +51,12 @@ export function GameView({ G, me, seat, matchID, players, connected, moves, onLe
   useEffect(() => setMode(null), [G.turn, G.step]);
 
   // your-turn sound + toasts for new log lines
-  const seenLog = useRef(G.log.length);
+  const lastN = G.log.at(-1)!.n;
+  const seenLog = useRef(lastN);
   const wasMyTurn = useRef(myTurn);
   useEffect(() => {
-    const fresh = G.log.slice(seenLog.current);
-    seenLog.current = G.log.length;
+    const fresh = G.log.filter((e) => e.n > seenLog.current);
+    seenLog.current = lastN;
     for (const e of fresh) {
       if (e.pid === me && e.text.startsWith('got ')) notifications.show({ message: `You ${e.text}`, color: 'green', autoClose: 2500 });
       if (e.pid && e.pid !== me && /stole|played|traded|requisitioned/.test(e.text)) notifications.show({ message: `${nameOf(e.pid)} ${e.text}`, autoClose: 3000 });
@@ -65,7 +66,7 @@ export function GameView({ G, me, seat, matchID, players, connected, moves, onLe
       notifications.show({ message: "It's your turn", color: 'blue', autoClose: 2000 });
     }
     wasMyTurn.current = myTurn;
-  }, [G.log.length, myTurn]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [lastN, myTurn]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // track how long seats have been offline, for the creator's auto-play button
   const offlineSince = useRef<Record<string, number>>({});
@@ -170,7 +171,7 @@ export function GameView({ G, me, seat, matchID, players, connected, moves, onLe
                 <Tooltip label="Victory points"><b>⭐ {publicVP(G, p) + (p === me || G.winner ? pl.hiddenVP : 0)}</b></Tooltip>
                 <Tooltip label="Resource cards"><span>🂠 {pl.handCount}</span></Tooltip>
                 <Tooltip label="Development cards"><span>🃏 {pl.devCount}</span></Tooltip>
-                <Tooltip label={`${pk.devCards.find((c) => c.army)?.name ?? 'Army'} cards played`}><span><Icon id="ranger" size={14} /> {pl.knights}</span></Tooltip>
+                <Tooltip label={`${pk.devCards.find((c) => c.army)?.name ?? 'Army'} cards played`}><span><Icon id="bandit" size={14} /> {pl.knights}</span></Tooltip>
                 {G.longestRoad.holder === p && <Tooltip label={`${pk.awards.road} (${G.longestRoad.length})`}><span>🛣️</span></Tooltip>}
                 {G.largestArmy.holder === p && <Tooltip label={pk.awards.army}><span>🛡️</span></Tooltip>}
               </div>
@@ -223,7 +224,7 @@ export function GameView({ G, me, seat, matchID, players, connected, moves, onLe
         </div>
 
         <Group justify="space-between">
-          <div className="dice" key={G.log.length} aria-label={G.dice ? `Dice ${G.dice[0]} and ${G.dice[1]}` : 'Not rolled yet'}>
+          <div className="dice" key={lastN} aria-label={G.dice ? `Dice ${G.dice[0]} and ${G.dice[1]}` : 'Not rolled yet'}>
             {G.dice ? <><span>{DICE[G.dice[0] - 1]}</span><span>{DICE[G.dice[1] - 1]}</span><b>{G.dice[0] + G.dice[1]}</b></> : <Text c="dimmed" size="sm">No roll yet</Text>}
           </div>
           {myTurn && G.step === 'roll' && <Button size="md" onClick={() => moves.roll()}>🎲 Roll</Button>}
@@ -299,11 +300,11 @@ export function GameView({ G, me, seat, matchID, players, connected, moves, onLe
 function LogPanel({ G, nameOf }: { G: GameState; nameOf: (p: PID) => string }) {
   // scroll only the log box (scrollIntoView would also scroll the page on phones)
   const vp = useRef<HTMLDivElement>(null);
-  useEffect(() => { if (vp.current) vp.current.scrollTop = vp.current.scrollHeight; }, [G.log.length]);
+  useEffect(() => { if (vp.current) vp.current.scrollTop = vp.current.scrollHeight; }, [G.log.at(-1)!.n]);
   return (
     <ScrollArea className="log" type="auto" viewportRef={vp}>
-      {G.log.map((e, i) => (
-        <div key={i} className="log-line">
+      {G.log.map((e) => (
+        <div key={e.n} className="log-line">
           {e.pid !== undefined ? <><span className="dot" style={{ background: playerColor(e.pid) }} /><b>{nameOf(e.pid)}</b> {e.text}</> : <i>{e.text}</i>}
         </div>
       ))}

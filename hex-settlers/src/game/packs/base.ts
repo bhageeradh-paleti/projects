@@ -29,7 +29,7 @@ export const base: Pack = {
   devCardCost: { wool: 1, grain: 1, ore: 1 },
   devCards: [
     {
-      id: 'ranger', name: 'Ranger', count: 14, army: true,
+      id: 'bandit', name: 'Bandit', count: 14, army: true,
       text: 'Move the Bandit and steal 1 card from a player next to it.',
       effect: (api) => api.startRobber(),
     },
@@ -71,7 +71,7 @@ export const base: Pack = {
     largestArmyMin: 3,
     awardVP: 2,
   },
-  awards: { road: 'Great Road', army: 'Strongest Guard' },
+  awards: { road: 'Great Road', army: 'Bandit Chief' },
   robberName: 'Bandit',
   defaultPool: {
     terrains: { woodland: 4, claypit: 3, meadow: 4, farmland: 4, quarry: 3, dunes: 1 },
