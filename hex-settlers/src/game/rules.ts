@@ -124,7 +124,7 @@ export const canBuildAnything = (G: GameState, pid: PID) => (['road', 'village',
 
 // ---------- robber ----------
 export const SPARED_VP = 2;
-const spared = (G: GameState, p: PID) => G.house.sparingBandit && p !== G.turn && publicVP(G, p) <= SPARED_VP;
+const spared = (G: GameState, p: PID) => G.house.sparingBandit && p !== G.turn && G.order.includes(p) && publicVP(G, p) <= SPARED_VP;
 export function robberHexes(G: GameState): string[] {
   const all = G.board.hexes.map((h) => h.id).filter((id) => id !== G.robber);
   const g = graph(G);
@@ -196,6 +196,13 @@ export function updateLargestArmy(G: GameState, pid: PID) {
   const k = G.players[pid].knights;
   if (k >= pack(G).rules.largestArmyMin && k > G.largestArmy.size && G.largestArmy.holder !== pid) G.largestArmy = { holder: pid, size: k };
   else if (G.largestArmy.holder === pid) G.largestArmy.size = k;
+}
+
+/** When its holder leaves: on to whoever has the most, or to nobody on a tie, until someone plays one more. */
+export function reassignArmy(G: GameState) {
+  const size = Math.max(...G.order.map((p) => G.players[p].knights));
+  const leaders = G.order.filter((p) => G.players[p].knights === size);
+  G.largestArmy = size < pack(G).rules.largestArmyMin ? { holder: null, size: 0 } : { holder: leaders.length === 1 ? leaders[0] : null, size };
 }
 
 /** Points everyone can see. */

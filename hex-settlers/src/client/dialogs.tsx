@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Badge, Button, Group, Modal, Stack, Text, Title } from '@mantine/core';
-import { harborRatios, totalVP } from '../game/rules';
+import { harborRatios } from '../game/rules';
 import type { Bundle, DevCardDef, GameState, Pack, PID } from '../game/types';
 import { calm } from './effects';
 import { BundlePicker, BundleView, Dot, Icon, ResourcePick, strip, sumOf, Swatch } from './ui';
@@ -169,28 +169,5 @@ export function TradeBox({ G, me, pk, moves, nameOf, onCounter }: Common & { onC
       </Group>
       {!canAccept && <Text size="sm" c="dimmed">You don't have what they're asking for.</Text>}
     </div>
-  );
-}
-
-export function EndDialog({ G, nameOf, onHome }: { G: GameState; nameOf: (p: PID) => string; onHome: () => void }) {
-  const [open, setOpen] = useState(false);
-  // leaves time for the winning move and the confetti
-  useEffect(() => { if (G.winner) { const t = setTimeout(() => setOpen(true), calm() ? 0 : 2600); return () => clearTimeout(t); } }, [G.winner]);
-  if (!G.winner) return null;
-  const ranked = [...G.order].sort((a, b) => totalVP(G, b) - totalVP(G, a));
-  return (
-    <Modal opened={open} onClose={() => setOpen(false)} centered title={<b>Game over</b>}>
-      <Stack align="center">
-        <Icon id="trophy" size={96} />
-        <Title order={2}>{nameOf(G.winner)} wins!</Title>
-        {ranked.map((p) => (
-          <Group key={p} justify="space-between" w="100%">
-            <Group gap={8}><Dot pid={p} size={24} />{nameOf(p)}</Group>
-            <Text fw={700}>{totalVP(G, p)} points</Text>
-          </Group>
-        ))}
-        <Group><Button variant="default" onClick={() => setOpen(false)}>View board</Button><Button onClick={onHome}>New game</Button></Group>
-      </Stack>
-    </Modal>
   );
 }

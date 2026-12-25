@@ -7,7 +7,7 @@ import { MAX_PLAYERS, resolveMap, roomError, validateMap } from './maps';
 import { PACKS, packOf } from './packs';
 import {
   canBuildAnything, cantBuild, cleanBundle, count, graph, handSize, harborRatios, has, legalRoads, legalSetupRoads, legalSetupVillages,
-  legalTowns, legalVillages, move, pack, robberHexes, robberVictims, scaled, setupPlayer, standardRules, stepSeconds, totalVP, updateLargestArmy, updateLongestRoad,
+  legalTowns, legalVillages, move, pack, reassignArmy, robberHexes, robberVictims, scaled, setupPlayer, standardRules, stepSeconds, totalVP, updateLargestArmy, updateLongestRoad,
   validRules,
 } from './rules';
 import type { Bundle, CardApi, GameEvent, GameState, PID, PlayerState, SetupData, TradeResponse } from './types';
@@ -40,6 +40,7 @@ function stealRandom(G: GameState, from: PID, to: PID, n: number, random: Random
     move(hand(G, from), hand(G, to), { [r]: 1 });
     got++;
   }
+  G.stats!.players[from].robbed += got;
   return got;
 }
 
@@ -47,7 +48,11 @@ function checkWin(G: GameState) {
   if (G.winner || !['roll', 'main', 'robber', 'discard', 'build'].includes(G.step)) return;
   // whoever is playing comes first, if their move takes two players there at once
   const winner = [G.turn, ...G.order].find((p) => totalVP(G, p) >= G.vpTarget);
-  if (!winner) return;
+  if (winner) win(G, winner);
+}
+
+function win(G: GameState, winner: PID) {
+  chargeTime(G);
   G.winner = winner;
   G.turn = winner; // the screens show whose turn it is as the winner
   G.step = 'over';
@@ -56,8 +61,14 @@ function checkWin(G: GameState) {
   log(G, winner, `wins with ${totalVP(G, winner)} points!`, { k: 'win' });
 }
 
+/** Adds the time since the clock last started to whoever's turn it is. */
+function chargeTime(G: GameState) {
+  if (G.turnNo) G.stats!.players[G.turn].ms += Date.now() - G.since;
+}
+
 /** Gives whoever must act now a fresh clock, if turns are timed. Setup never is. */
 function startClock(G: GameState) {
+  G.since = Date.now();
   G.deadline = G.house.turnSeconds ? Date.now() + stepSeconds(G) * 1000 : null;
 }
 
@@ -95,6 +106,10 @@ function doSetupRoad(G: GameState, pid: PID, e: string) {
   G.lastVillage = null;
   log(G, pid, 'placed a road', { k: 'build', piece: 'road', at: e });
   G.setupIndex++;
+  nextSetup(G);
+}
+
+function nextSetup(G: GameState) {
   if (G.setupIndex === G.order.length * 2) {
     G.turn = G.order[0];
     G.turnNo = 1;
@@ -112,13 +127,15 @@ function produce(G: GameState, sum: number) {
   const g = graph(G);
   const owed: Record<PID, Bundle> = {};
   for (const h of G.board.hexes) {
-    if (h.number !== sum || h.id === G.robber) continue;
+    if (!h.number || h.id === G.robber) continue;
     const res = p.terrains.find((t) => t.id === h.terrain)?.produces;
     if (!res) continue;
     for (const v of g.hexCorners[h.id]) {
       const b = G.buildings[v];
-      if (!b) continue;
-      (owed[b.owner] ??= {})[res] = (owed[b.owner][res] ?? 0) + (p.pieces[b.kind].produce ?? 1);
+      if (!b || !G.order.includes(b.owner)) continue;
+      const n = p.pieces[b.kind].produce ?? 1;
+      G.stats!.players[b.owner].due += (n * (6 - Math.abs(h.number - 7))) / 36;
+      if (h.number === sum) (owed[b.owner] ??= {})[res] = (owed[b.owner][res] ?? 0) + n;
     }
   }
   const gains: Record<PID, Bundle> = {};
@@ -132,6 +149,7 @@ function produce(G: GameState, sum: number) {
   }
   for (const [pid, b] of Object.entries(gains)) {
     move(G.bank, hand(G, pid), b);
+    G.stats!.players[pid].got += count(b);
     log(G, pid, `got ${fmtBundle(G, b)}`, { k: 'gain', cards: b });
   }
 }
@@ -143,25 +161,34 @@ function doRoll(G: GameState, random: Random) {
   G.dice = d;
   const sum = d[0] + d[1];
   log(G, G.turn, `rolled ${sum}`, { k: 'roll', dice: d });
+  G.stats!.dice[sum]++;
+  produce(G, sum);
   if (sum === 7) {
     G.pendingDiscard = {};
     for (const p of G.order) if (handSize(G, p) > G.house.discardLimit) G.pendingDiscard[p] = Math.floor(handSize(G, p) / 2);
     G.resumeStep = 'main';
     G.step = Object.keys(G.pendingDiscard).length ? 'discard' : 'robber';
-    if (G.step === 'discard') startClock(G);
-  } else {
-    produce(G, sum);
-    G.step = 'main';
-  }
+    if (G.step === 'discard') { chargeTime(G); startClock(G); }
+  } else G.step = 'main';
 }
 
 function doDiscard(G: GameState, pid: PID, b: Bundle) {
   move(hand(G, pid), G.bank, b);
   delete G.pendingDiscard[pid];
+  G.stats!.players[pid].discarded += count(b);
   log(G, pid, `discarded ${count(b)} cards`, { k: 'discard', n: count(b) });
-  if (Object.keys(G.pendingDiscard).length) return;
+  afterDiscards(G);
+}
+
+function afterDiscards(G: GameState) {
+  if (G.step !== 'discard' || Object.keys(G.pendingDiscard).length) return;
   G.step = 'robber';
   startClock(G);
+}
+
+/** Finishes a skipped player's turn, once nobody else has to discard. */
+function finishSkip(G: GameState, random: Random) {
+  if (G.skipping && G.step === 'robber') forceAdvance(G, G.skipping, random);
 }
 
 function doRobber(G: GameState, pid: PID, hex: string, victim: PID | undefined, random: Random) {
@@ -175,12 +202,14 @@ function doRobber(G: GameState, pid: PID, hex: string, victim: PID | undefined, 
 
 /** Ends a turn, or one player's building between turns, and moves on to whoever is next. */
 function doEndTurn(G: GameState) {
+  chargeTime(G);
+  G.skipping = null;
   G.trade = null;
   G.freeRoads = 0;
   G.devPlayed = false;
   const ended = G.step === 'build' ? G.buildAfter! : G.turn;
   const at = G.order.indexOf(ended);
-  const queue = [...G.order.slice(at + 1), ...G.order.slice(0, at)];
+  const queue = [...G.order.slice(at + 1), ...G.order.slice(0, at + 1)];
   G.buildAfter = ended;
   G.step = 'build';
   for (const p of queue) {
@@ -215,7 +244,7 @@ function randomDiscard(G: GameState, pid: PID, random: Random) {
 const pick = <T,>(a: T[], random: Random) => a[Math.floor(random.Number() * a.length)];
 
 /** Takes the minimum actions that unblock the game for an absent player. */
-function forceAdvance(G: GameState, t: PID, random: Random, why = 'was auto-played (turn skipped)') {
+function forceAdvance(G: GameState, t: PID, random: Random) {
   for (let i = 0; i < 20 && !G.winner; i++) {
     if (G.pendingDiscard[t]) { randomDiscard(G, t, random); continue; }
     if (G.turn !== t) return;
@@ -225,9 +254,46 @@ function forceAdvance(G: GameState, t: PID, random: Random, why = 'was auto-play
     else if (G.step === 'robber') {
       const hex = pick(robberHexes(G), random);
       doRobber(G, t, hex, pick(robberVictims(G, hex, t), random), random);
-    } else if (G.step === 'main' || G.step === 'build') { log(G, t, why); doEndTurn(G); return; }
-    else return; // waiting on other players
+    } else if (G.step === 'main' || G.step === 'build') { doEndTurn(G); return; }
+    else { G.skipping = t; return; } // the others must discard first
   }
+}
+
+/** Takes a player out of the game. Their pieces stay on the board, but collect nothing. */
+function doKick(G: GameState, t: PID, random: Random) {
+  log(G, t, 'was removed by the host', { k: 'note' });
+  G.out.push(t);
+  const pl = G.players[t];
+  move(pl.hand!, G.bank, { ...pl.hand! });
+  G.devDeck = random.Shuffle([...G.devDeck, ...pl.dev!.map((c) => c.id)]);
+  G.devDeckCount = G.devDeck.length;
+  Object.assign(pl, { dev: [], hiddenVP: 0, knights: 0 });
+  delete G.trade?.responses[t];
+  G.builders = G.builders.filter((p) => p !== t);
+
+  const setup = G.step === 'place-village' || G.step === 'place-road';
+  const mine = G.turn === t;
+  if (setup) {
+    const turns = [...G.order, ...[...G.order].reverse()];
+    G.setupIndex = turns.slice(0, G.setupIndex).filter((p) => p !== t).length;
+  } else if (mine) {
+    G.pendingDiscard = {};
+    doEndTurn(G);
+  } else {
+    delete G.pendingDiscard[t];
+    afterDiscards(G);
+  }
+  // building between turns goes on from the player before them
+  if (G.buildAfter === t) G.buildAfter = G.order.at(G.order.indexOf(t) - 1)!;
+  G.order = G.order.filter((p) => p !== t);
+  if (setup && mine) { G.lastVillage = null; nextSetup(G); }
+
+  rescore(G, () => {
+    updateLongestRoad(G);
+    if (G.largestArmy.holder === t) reassignArmy(G);
+  });
+  if (G.order.length === 1) win(G, G.order[0]);
+  else { checkWin(G); finishSkip(G, random); }
 }
 
 function cardApi(G: GameState, pid: PID, random: Random): CardApi {
@@ -240,6 +306,7 @@ function cardApi(G: GameState, pid: PID, random: Random): CardApi {
         if (p === pid) continue;
         const k = hand(G, p)[r] ?? 0;
         if (k) move(hand(G, p), hand(G, pid), { [r]: k });
+        G.stats!.players[p].robbed += k;
         n += k;
       }
       return n;
@@ -259,9 +326,9 @@ const isTurn = (G: GameState, pid: PID, ...steps: GameState['step'][]) => G.turn
 // ---------- moves ----------
 export const moves = {
   start({ G, ctx, playerID, random }: MoveCtx, seats: unknown) {
-    if (G.step !== 'lobby' || playerID !== '0') return INVALID_MOVE;
+    if (G.step !== 'lobby' || playerID !== G.host) return INVALID_MOVE;
     if (!Array.isArray(seats) || new Set(seats).size !== seats.length || seats.length < 2) return INVALID_MOVE;
-    if (!seats.includes('0') || seats.some((s) => !ctx.playOrder.includes(s))) return INVALID_MOVE;
+    if (!seats.includes(G.host) || seats.some((s) => !ctx.playOrder.includes(s) || G.out.includes(s))) return INVALID_MOVE;
     G.order = random.Shuffle(seats as PID[]);
     const resources = pack(G).resources.map((r) => r.id);
     const size = (n: number) => scaled(n, G.order.length);
@@ -271,6 +338,10 @@ export const moves = {
     for (const p of G.order) {
       G.players[p] = { hand: Object.fromEntries(resources.map((r) => [r, 0])), handCount: 0, dev: [], devCount: 0, knights: 0, hiddenVP: 0 };
     }
+    G.stats = {
+      dice: Array(13).fill(0),
+      players: Object.fromEntries(G.order.map((p) => [p, { got: 0, due: 0, robbed: 0, discarded: 0, trades: 0, ms: 0 }])),
+    };
     G.turn = G.order[0];
     G.step = 'place-village';
     log(G, undefined, 'Game started. Place your first village and road.');
@@ -292,11 +363,12 @@ export const moves = {
     checkWin(G);
   },
 
-  discard({ G, playerID }: MoveCtx, b: unknown) {
+  discard({ G, playerID, random }: MoveCtx, b: unknown) {
     const need = G.step === 'discard' ? G.pendingDiscard[playerID] : 0;
     const bundle = cleanBundle(G, b);
     if (!need || !bundle || count(bundle) !== need || !has(hand(G, playerID), bundle)) return INVALID_MOVE;
     doDiscard(G, playerID, bundle);
+    finishSkip(G, random);
   },
 
   moveRobber({ G, playerID, random }: MoveCtx, hex: string, victim?: PID) {
@@ -382,6 +454,7 @@ export const moves = {
     if (!ratio || (hand(G, playerID)[give] ?? 0) < ratio || !(G.bank[get] > 0)) return INVALID_MOVE;
     move(hand(G, playerID), G.bank, { [give]: ratio });
     move(G.bank, hand(G, playerID), { [get]: 1 });
+    G.stats!.players[playerID].trades++;
     log(G, playerID, `traded ${ratio} ${resName(G, give)} with the bank for 1 ${resName(G, get)}`, { k: 'trade', give: { [give]: ratio }, get: { [get]: 1 } });
   },
 
@@ -418,6 +491,7 @@ export const moves = {
     if (!has(hand(G, playerID), deal.give) || !has(hand(G, partner), deal.want)) return INVALID_MOVE;
     move(hand(G, playerID), hand(G, partner), deal.give);
     move(hand(G, partner), hand(G, playerID), deal.want);
+    for (const p of [playerID, partner]) G.stats!.players[p].trades++;
     log(G, playerID, `traded ${fmtBundle(G, deal.give)} for ${fmtBundle(G, deal.want)}`, { k: 'trade', with: partner, give: { ...deal.give }, get: { ...deal.want } });
     G.trade = null;
   },
@@ -443,16 +517,41 @@ export const moves = {
   timeUp({ G, playerID, random }: MoveCtx) {
     if (!G.deadline || Date.now() < G.deadline || !G.order.includes(playerID)) return INVALID_MOVE;
     if (G.step === 'discard') for (const p of Object.keys(G.pendingDiscard)) randomDiscard(G, p, random);
-    else forceAdvance(G, G.turn, random, 'ran out of time');
+    else {
+      log(G, G.turn, 'ran out of time', { k: 'note' });
+      forceAdvance(G, G.turn, random);
+    }
+    finishSkip(G, random);
   },
 
-  /** Creator unblocks the game for a player who has dropped out.
-   * shortcut: the server can't see connection status inside a move, so it trusts the creator
-   * (the UI only offers this after 60 s offline); check matchData in a custom server route if that's abused. */
-  autoplay({ G, playerID, random }: MoveCtx, target: PID) {
-    if (playerID !== '0' || target === '0' || !G.order.includes(target) || G.winner || G.step === 'lobby') return INVALID_MOVE;
+  /** The host plays the least that gets a player's turn, or the discard they owe, out of the way. */
+  skip({ G, playerID, random }: MoveCtx, target: PID) {
+    if (playerID !== G.host || target === G.host || !G.order.includes(target) || G.step === 'lobby' || G.step === 'over') return INVALID_MOVE;
+    if (G.skipping === target || (G.turn !== target && !G.pendingDiscard[target])) return INVALID_MOVE;
+    log(G, target, 'was skipped by the host', { k: 'note' });
     forceAdvance(G, target, random);
-    checkWin(G);
+    finishSkip(G, random);
+  },
+
+  /** For good during a game. In the waiting room, a second time puts them back. */
+  kick({ G, ctx, playerID, random }: MoveCtx, target: PID) {
+    if (playerID !== G.host || target === G.host || G.step === 'over') return INVALID_MOVE;
+    if (G.step === 'lobby') {
+      if (!ctx.playOrder.includes(target)) return INVALID_MOVE;
+      G.out = G.out.includes(target) ? G.out.filter((p) => p !== target) : [...G.out, target];
+      return;
+    }
+    if (!G.order.includes(target)) return INVALID_MOVE;
+    doKick(G, target, random);
+  },
+
+  /** shortcut: a move can't see who is connected, so this trusts the players: the screen offers it to
+   * the next player once the host is away. Check matchData in a custom server route if that's abused. */
+  takeHost({ G, ctx, playerID }: MoveCtx) {
+    const here = G.step === 'lobby' ? ctx.playOrder.includes(playerID) && !G.out.includes(playerID) : G.order.includes(playerID);
+    if (!here || playerID === G.host || G.step === 'over') return INVALID_MOVE;
+    G.host = playerID;
+    log(G, playerID, 'is the host now', { k: 'note' });
   },
 };
 
@@ -477,7 +576,9 @@ export function createState(data: SetupData, random: Random): GameState {
     house: { ...standardRules(p), ...data.rules },
     board,
     robber,
+    host: '0',
     order: [],
+    out: [],
     players: {},
     bank: {}, // filled at the start, when the number of players is known
     devDeck: [],
@@ -496,12 +597,15 @@ export function createState(data: SetupData, random: Random): GameState {
     resumeStep: 'main',
     builders: [],
     buildAfter: null,
+    skipping: null,
+    since: 0,
     deadline: null,
     longestRoad: { holder: null, length: 0 },
     largestArmy: { holder: null, size: 0 },
     trade: null,
     tradeSeq: 0,
     log: [{ n: 0, text: 'Waiting for players to join…' }],
+    stats: null, // counted from the start
     winner: null,
   };
 }
@@ -515,7 +619,7 @@ export function playerView(G: GameState, playerID: PID | null | undefined): Game
     players[p] = p === playerID ? { ...s, handCount, devCount }
       : { ...s, hand: null, dev: null, handCount, devCount, hiddenVP: G.winner ? s.hiddenVP : 0 };
   }
-  return { ...G, players, devDeck: [], now: Date.now() };
+  return { ...G, players, devDeck: [], stats: G.winner ? G.stats : null, now: Date.now() };
 }
 
 export const HexSettlers: Game<GameState, Record<string, unknown>, SetupData> = {
