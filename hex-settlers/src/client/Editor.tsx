@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Alert, Badge, Button, FileButton, Group, NumberInput, ScrollArea, Select, Stack, Text, TextInput, Title, Tooltip } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { DIRS, hexId, hexRange, sideEdge, vertexPx } from '../game/hex';
-import { autoHarbors, BUILTIN_MAPS, validateMap } from '../game/maps';
+import { autoHarbors, BUILTIN_MAPS, maxPlayers, validateMap } from '../game/maps';
 import { PACKS } from '../game/packs';
 import type { MapDef, NumberCell } from '../game/types';
 import { loadSavedMaps, navigate, storeSavedMaps } from './api';
@@ -226,6 +226,7 @@ export function Editor() {
           <Group gap={6} wrap="wrap">
             <Badge variant="default" size="lg">{map.hexes.length} hexes</Badge>
             <Badge variant="default" size="lg">{map.harbors.length} harbors</Badge>
+            <Badge variant="default" size="lg">{maxPlayers(map) < 2 ? 'too small to play' : `up to ${maxPlayers(map)} players`}</Badge>
             {Object.entries(tally).map(([t, n]) => <Badge key={t} variant="default" size="lg" leftSection={<Icon id={t} size={18} />}>{n}</Badge>)}
           </Group>
           {check.errors.map((e) => <Alert key={e} color="red" p={6} mt={6}>{e}</Alert>)}

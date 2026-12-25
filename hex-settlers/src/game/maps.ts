@@ -1,8 +1,9 @@
 import { DIRS, hexId, hexRange, cornerIds, sideEdge, lattice } from './hex';
-import type { Board, MapDef, MapHarbor, MapHex, Pack } from './types';
+import type { Board, MapDef, MapHarbor, MapHex, NumberCell, Pack } from './types';
 
 const MAX_HEXES = 80;
 const MAX_COORD = 12;
+export const MAX_PLAYERS = 8;
 
 export interface Validation { errors: string[]; warnings: string[] }
 
@@ -18,7 +19,6 @@ export function validateMap(map: unknown, pack: Pack): Validation {
   }
   if (typeof m.name !== 'string' || m.name.length > 60) errors.push('Map needs a name (up to 60 characters)');
   if (m.hexes.length === 0) errors.push('The map has no land');
-  if (m.hexes.length > 0 && m.hexes.length < 7) warnings.push('Very small map: 3–4 players may run out of room during setup');
   if (m.hexes.length > MAX_HEXES) errors.push(`At most ${MAX_HEXES} hexes`);
   const terrains = new Map(pack.terrains.map((t) => [t.id, t]));
   const resources = new Set(pack.resources.map((r) => r.id));
@@ -95,14 +95,26 @@ export function validateMap(map: unknown, pack: Pack): Validation {
   return { errors, warnings };
 }
 
+/** How many players surely get through setup: each places 2 villages, and a village rules out at most 4 corners (its own and 3 neighbours). */
+export function maxPlayers(map: { hexes: { q: number; r: number }[] }): number {
+  const corners = new Set(map.hexes.flatMap((h) => cornerIds(h.q, h.r))).size;
+  return Math.min(MAX_PLAYERS, Math.floor((corners + 3) / 8));
+}
+
+/** Why this many players can't use the map, or undefined if they can. */
+export function roomError(map: { hexes: { q: number; r: number }[] }, players: number): string | undefined {
+  const max = maxPlayers(map);
+  if (players > max) return max < 2 ? 'The map is too small to play on' : `The map has room for up to ${max} players`;
+}
+
 export interface Rng { Shuffle<T>(a: T[]): T[]; Number(): number }
 
-/** Repeats a pool until it covers n draws, shuffles, takes n. */
+/** n draws: as many whole pools as fit, then part of one, so a big map gets a fair share of everything. */
 function draw<T>(pool: T[], n: number, rng: Rng): T[] {
-  if (n === 0 || pool.length === 0) return [];
+  if (pool.length === 0) return [];
   const all: T[] = [];
-  while (all.length < n) all.push(...pool);
-  return rng.Shuffle(all).slice(0, n);
+  while (all.length + pool.length <= n) all.push(...pool);
+  return rng.Shuffle([...all, ...rng.Shuffle(pool).slice(0, n - all.length)]);
 }
 
 const expand = (counts: Record<string, number>) => Object.entries(counts).flatMap(([k, n]) => Array(n).fill(k) as string[]);
@@ -115,18 +127,22 @@ export function resolveMap(map: MapDef, pack: Pack, rng: Rng): { board: Board; r
   let hexes = map.hexes.map((h) => ({ ...h, terrain: h.terrain === 'random' ? tDraw.pop()! : h.terrain }));
   hexes = hexes.map((h) => (produces.get(h.terrain) ? h : { ...h, number: null }));
   const randomNums = hexes.filter((h) => h.number === 'random');
-  // Re-deal a few times to keep 6s and 8s apart when we can.
   const byId = new Map(hexes.map((h) => [hexId(h.q, h.r), h]));
-  for (let tries = 0; tries < 50; tries++) {
-    const nums = draw(pool.numbers, randomNums.length, rng);
-    randomNums.forEach((h, i) => (byId.get(hexId(h.q, h.r))!.number = nums[i]));
-    const hot = (h: MapHex | undefined) => h && (h.number === 6 || h.number === 8);
-    const clash = randomNums.some((h) => hot(byId.get(hexId(h.q, h.r))) &&
-      DIRS.some(([dq, dr]) => hot(byId.get(hexId(h.q + dq, h.r + dr)))));
-    if (!clash) break;
+  // Deal the 6s and 8s first, each where it touches no other; start over if one won't fit.
+  const red = (n: NumberCell | undefined) => n === 6 || n === 8;
+  const nearRed = (h: MapHex) => DIRS.some(([dq, dr]) => red(byId.get(hexId(h.q + dq, h.r + dr))?.number));
+  for (let tries = 0, clash = true; clash && tries < 50; tries++) {
+    clash = false;
+    for (const h of randomNums) h.number = 'random';
+    const left = rng.Shuffle(randomNums);
+    for (const n of draw(pool.numbers, randomNums.length, rng).sort((a, b) => Number(red(b)) - Number(red(a)))) {
+      const i = red(n) ? left.findIndex((h) => !nearRed(h)) : 0;
+      if (i < 0) clash = true;
+      left.splice(Math.max(i, 0), 1)[0].number = n;
+    }
   }
   const hDraw = draw(pool.harbors, map.harbors.filter((h) => h.kind === 'random').length, rng);
-  const boardHexes = [...byId.values()].map((h) => ({ id: hexId(h.q, h.r), q: h.q, r: h.r, terrain: h.terrain, number: h.number as number | null }));
+  const boardHexes = [...byId.values()].map((h) => ({ id: hexId(h.q, h.r), q: h.q, r: h.r, terrain: h.terrain, number: typeof h.number === 'number' ? h.number : null }));
   const robberHex = map.robber ? hexId(map.robber.q, map.robber.r) : (boardHexes.find((h) => !produces.get(h.terrain)) ?? boardHexes[0]).id;
   return {
     board: {
@@ -187,6 +203,9 @@ const classicHarbors: MapHarbor[] = [
 
 const bigIsland = hexRange(3).filter(([q, r]) => Math.max(Math.abs(q), Math.abs(r), Math.abs(q + r)) < 3 || ![q, r, -q - r].some((c) => c === 0));
 
+// rows of 5-6-7-8-7-6-5: wider than tall, like most screens
+const grandIsland = hexRange(4).filter(([q, r]) => Math.abs(r) < 4 && q >= Math.max(-3, -3 - r) && q <= Math.min(3, 3 - r) + 1);
+
 export const BUILTIN_MAPS: MapDef[] = [
   {
     name: 'Classic',
@@ -203,4 +222,13 @@ export const BUILTIN_MAPS: MapDef[] = [
     hexes: bigIsland.map(([q, r]) => ({ q, r, terrain: 'random', number: 'random' })),
     harbors: autoHarbors(bigIsland.map(([q, r]) => ({ q, r })), 11),
   },
+  {
+    name: 'Grand Island',
+    hexes: grandIsland.map(([q, r]) => ({ q, r, terrain: 'random', number: 'random' })),
+    harbors: autoHarbors(grandIsland.map(([q, r]) => ({ q, r })), 14),
+  },
 ];
+
+/** The smallest built-in map with elbow room for this many players. */
+export const isRoomy = (map: MapDef, players: number) => map.hexes.length > 4.5 * players;
+export const mapFor = (players: number) => BUILTIN_MAPS.findIndex((m) => isRoomy(m, players));

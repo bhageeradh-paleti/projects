@@ -3,11 +3,12 @@
 // players can act at once (discards, trade replies) without juggling stages.
 import type { Game, Ctx } from 'boardgame.io';
 import { ActivePlayers, INVALID_MOVE } from 'boardgame.io/core';
-import { resolveMap, validateMap } from './maps';
+import { MAX_PLAYERS, resolveMap, roomError, validateMap } from './maps';
 import { PACKS, packOf } from './packs';
 import {
-  cantBuild, cleanBundle, count, graph, handSize, harborRatios, has, legalRoads, legalSetupRoads, legalSetupVillages,
-  legalTowns, legalVillages, move, pack, robberHexes, robberVictims, setupPlayer, totalVP, updateLargestArmy, updateLongestRoad,
+  canBuildAnything, cantBuild, cleanBundle, count, graph, handSize, harborRatios, has, legalRoads, legalSetupRoads, legalSetupVillages,
+  legalTowns, legalVillages, move, pack, robberHexes, robberVictims, scaled, setupPlayer, standardRules, stepSeconds, totalVP, updateLargestArmy, updateLongestRoad,
+  validRules,
 } from './rules';
 import type { Bundle, CardApi, GameEvent, GameState, PID, PlayerState, SetupData, TradeResponse } from './types';
 
@@ -43,13 +44,21 @@ function stealRandom(G: GameState, from: PID, to: PID, n: number, random: Random
 }
 
 function checkWin(G: GameState) {
-  if (G.winner || !['roll', 'main', 'robber', 'discard'].includes(G.step)) return;
-  if (totalVP(G, G.turn) >= G.vpTarget) {
-    G.winner = G.turn;
-    G.step = 'over';
-    G.trade = null;
-    log(G, G.turn, `wins with ${totalVP(G, G.turn)} points!`, { k: 'win' });
-  }
+  if (G.winner || !['roll', 'main', 'robber', 'discard', 'build'].includes(G.step)) return;
+  // whoever is playing comes first, if their move takes two players there at once
+  const winner = [G.turn, ...G.order].find((p) => totalVP(G, p) >= G.vpTarget);
+  if (!winner) return;
+  G.winner = winner;
+  G.turn = winner; // the screens show whose turn it is as the winner
+  G.step = 'over';
+  G.trade = null;
+  G.deadline = null;
+  log(G, winner, `wins with ${totalVP(G, winner)} points!`, { k: 'win' });
+}
+
+/** Gives whoever must act now a fresh clock, if turns are timed. Setup never is. */
+function startClock(G: GameState) {
+  G.deadline = G.house.turnSeconds ? Date.now() + stepSeconds(G) * 1000 : null;
 }
 
 /** Runs a scoring update and announces an award that changed hands. */
@@ -90,6 +99,7 @@ function doSetupRoad(G: GameState, pid: PID, e: string) {
     G.turn = G.order[0];
     G.turnNo = 1;
     G.step = 'roll';
+    startClock(G);
     log(G, undefined, 'Setup finished. Let the game begin!');
   } else {
     G.turn = setupPlayer(G);
@@ -127,16 +137,18 @@ function produce(G: GameState, sum: number) {
 }
 
 function doRoll(G: GameState, random: Random) {
-  const d: [number, number] = [random.D6(), random.D6()];
+  const quiet = G.turnNo <= G.house.quietRounds * G.order.length;
+  let d: [number, number];
+  do d = [random.D6(), random.D6()]; while (quiet && d[0] + d[1] === 7);
   G.dice = d;
   const sum = d[0] + d[1];
   log(G, G.turn, `rolled ${sum}`, { k: 'roll', dice: d });
   if (sum === 7) {
-    const limit = pack(G).rules.discardLimit;
     G.pendingDiscard = {};
-    for (const p of G.order) if (handSize(G, p) > limit) G.pendingDiscard[p] = Math.floor(handSize(G, p) / 2);
+    for (const p of G.order) if (handSize(G, p) > G.house.discardLimit) G.pendingDiscard[p] = Math.floor(handSize(G, p) / 2);
     G.resumeStep = 'main';
     G.step = Object.keys(G.pendingDiscard).length ? 'discard' : 'robber';
+    if (G.step === 'discard') startClock(G);
   } else {
     produce(G, sum);
     G.step = 'main';
@@ -147,7 +159,9 @@ function doDiscard(G: GameState, pid: PID, b: Bundle) {
   move(hand(G, pid), G.bank, b);
   delete G.pendingDiscard[pid];
   log(G, pid, `discarded ${count(b)} cards`, { k: 'discard', n: count(b) });
-  if (!Object.keys(G.pendingDiscard).length) G.step = 'robber';
+  if (Object.keys(G.pendingDiscard).length) return;
+  G.step = 'robber';
+  startClock(G);
 }
 
 function doRobber(G: GameState, pid: PID, hex: string, victim: PID | undefined, random: Random) {
@@ -159,13 +173,33 @@ function doRobber(G: GameState, pid: PID, hex: string, victim: PID | undefined, 
   G.step = G.resumeStep;
 }
 
+/** Ends a turn, or one player's building between turns, and moves on to whoever is next. */
 function doEndTurn(G: GameState) {
   G.trade = null;
   G.freeRoads = 0;
   G.devPlayed = false;
-  G.turn = G.order[(G.order.indexOf(G.turn) + 1) % G.order.length];
+  const ended = G.step === 'build' ? G.buildAfter! : G.turn;
+  const at = G.order.indexOf(ended);
+  const queue = [...G.order.slice(at + 1), ...G.order.slice(0, at)];
+  G.buildAfter = ended;
+  G.step = 'build';
+  for (const p of queue) {
+    if (!G.builders.includes(p)) continue;
+    G.builders = G.builders.filter((x) => x !== p);
+    G.turn = p;
+    if (canBuildAnything(G, p)) { startClock(G); return; }
+  }
+  G.buildAfter = null;
+  G.turn = queue[0];
   G.turnNo++;
   G.step = 'roll';
+  startClock(G);
+}
+
+/** After building something: a win, or the end of building between turns once nothing more can be built. */
+function afterBuild(G: GameState) {
+  checkWin(G);
+  if (G.step === 'build' && !canBuildAnything(G, G.turn)) doEndTurn(G);
 }
 
 function randomDiscard(G: GameState, pid: PID, random: Random) {
@@ -181,7 +215,7 @@ function randomDiscard(G: GameState, pid: PID, random: Random) {
 const pick = <T,>(a: T[], random: Random) => a[Math.floor(random.Number() * a.length)];
 
 /** Takes the minimum actions that unblock the game for an absent player. */
-function forceAdvance(G: GameState, t: PID, random: Random) {
+function forceAdvance(G: GameState, t: PID, random: Random, why = 'was auto-played (turn skipped)') {
   for (let i = 0; i < 20 && !G.winner; i++) {
     if (G.pendingDiscard[t]) { randomDiscard(G, t, random); continue; }
     if (G.turn !== t) return;
@@ -191,7 +225,7 @@ function forceAdvance(G: GameState, t: PID, random: Random) {
     else if (G.step === 'robber') {
       const hex = pick(robberHexes(G), random);
       doRobber(G, t, hex, pick(robberVictims(G, hex, t), random), random);
-    } else if (G.step === 'main') { log(G, t, 'was auto-played (turn skipped)'); doEndTurn(G); return; }
+    } else if (G.step === 'main' || G.step === 'build') { log(G, t, why); doEndTurn(G); return; }
     else return; // waiting on other players
   }
 }
@@ -230,6 +264,10 @@ export const moves = {
     if (!seats.includes('0') || seats.some((s) => !ctx.playOrder.includes(s))) return INVALID_MOVE;
     G.order = random.Shuffle(seats as PID[]);
     const resources = pack(G).resources.map((r) => r.id);
+    const size = (n: number) => scaled(n, G.order.length);
+    G.bank = Object.fromEntries(resources.map((r) => [r, size(pack(G).rules.bankPerResource)]));
+    G.devDeck = random.Shuffle(pack(G).devCards.flatMap((c) => Array(size(c.count)).fill(c.id) as string[]));
+    G.devDeckCount = G.devDeck.length;
     for (const p of G.order) {
       G.players[p] = { hand: Object.fromEntries(resources.map((r) => [r, 0])), handCount: 0, dev: [], devCount: 0, knights: 0, hiddenVP: 0 };
     }
@@ -276,7 +314,7 @@ export const moves = {
     G.roads[e] = playerID;
     log(G, playerID, `built a ${pack(G).pieces.road.name.toLowerCase()}`, { k: 'build', piece: 'road', at: e });
     rescore(G, () => updateLongestRoad(G));
-    checkWin(G);
+    afterBuild(G);
   },
 
   buildVillage({ G, playerID }: MoveCtx, v: string) {
@@ -285,7 +323,7 @@ export const moves = {
     G.buildings[v] = { owner: playerID, kind: 'village' };
     log(G, playerID, `built a ${pack(G).pieces.village.name.toLowerCase()}`, { k: 'build', piece: 'village', at: v });
     rescore(G, () => updateLongestRoad(G)); // a new village can cut someone's road
-    checkWin(G);
+    afterBuild(G);
   },
 
   buildTown({ G, playerID }: MoveCtx, v: string) {
@@ -293,7 +331,7 @@ export const moves = {
     move(hand(G, playerID), G.bank, pack(G).pieces.town.cost);
     G.buildings[v] = { owner: playerID, kind: 'town' };
     log(G, playerID, `upgraded to a ${pack(G).pieces.town.name.toLowerCase()}`, { k: 'build', piece: 'town', at: v });
-    checkWin(G);
+    afterBuild(G);
   },
 
   buyDev({ G, playerID }: MoveCtx) {
@@ -305,7 +343,7 @@ export const moves = {
     pl.dev!.push({ id, boughtTurn: G.turnNo });
     pl.hiddenVP += pack(G).devCards.find((c) => c.id === id)?.vp ?? 0;
     log(G, playerID, 'bought a development card', { k: 'buy' });
-    checkWin(G);
+    afterBuild(G);
   },
 
   playDev({ G, playerID, random }: MoveCtx, cardId: string, choice?: unknown) {
@@ -390,8 +428,22 @@ export const moves = {
   },
 
   endTurn({ G, playerID }: MoveCtx) {
-    if (!isTurn(G, playerID, 'main')) return INVALID_MOVE;
+    if (!isTurn(G, playerID, 'main', 'build')) return INVALID_MOVE;
     doEndTurn(G);
+  },
+
+  /** Ask for (or give up) a go at building once this turn ends. */
+  askToBuild({ G, playerID }: MoveCtx, on: boolean) {
+    if (!G.house.buildBetween || !G.order.includes(playerID) || G.turn === playerID || !['roll', 'discard', 'robber', 'main'].includes(G.step)) return INVALID_MOVE;
+    G.builders = G.builders.filter((p) => p !== playerID);
+    if (on) G.builders.push(playerID);
+  },
+
+  /** Any player's device may report that time is up; the server's clock decides. */
+  timeUp({ G, playerID, random }: MoveCtx) {
+    if (!G.deadline || Date.now() < G.deadline || !G.order.includes(playerID)) return INVALID_MOVE;
+    if (G.step === 'discard') for (const p of Object.keys(G.pendingDiscard)) randomDiscard(G, p, random);
+    else forceAdvance(G, G.turn, random, 'ran out of time');
   },
 
   /** Creator unblocks the game for a player who has dropped out.
@@ -408,26 +460,28 @@ export const moves = {
 export function validateSetupData(data: SetupData | undefined, numPlayers: number): string | undefined {
   if (!data || typeof data !== 'object') return 'Missing setup data';
   if (!PACKS[data.packId]) return 'Unknown content pack';
-  if (numPlayers < 2 || numPlayers > 4) return '2 to 4 players';
+  if (numPlayers < 2 || numPlayers > MAX_PLAYERS) return `2 to ${MAX_PLAYERS} players`;
   if (data.vpTarget !== undefined && (!Number.isInteger(data.vpTarget) || data.vpTarget < 3 || data.vpTarget > 20)) return 'Victory target must be 3–20';
+  if (data.rules !== undefined && !validRules(data.rules)) return 'Unknown or invalid house rules';
   const v = validateMap(data.map, PACKS[data.packId]);
-  return v.errors.length ? `Invalid map: ${v.errors[0]}` : undefined;
+  if (v.errors.length) return `Invalid map: ${v.errors[0]}`;
+  return roomError(data.map, numPlayers);
 }
 
 export function createState(data: SetupData, random: Random): GameState {
   const p = packOf(data.packId);
   const { board, robber } = resolveMap(data.map, p, random);
-  const deck = random.Shuffle(p.devCards.flatMap((c) => Array(c.count).fill(c.id) as string[]));
   return {
     packId: p.id,
     vpTarget: data.vpTarget ?? p.rules.victoryTarget,
+    house: { ...standardRules(p), ...data.rules },
     board,
     robber,
     order: [],
     players: {},
-    bank: Object.fromEntries(p.resources.map((r) => [r.id, p.rules.bankPerResource])),
-    devDeck: deck,
-    devDeckCount: deck.length,
+    bank: {}, // filled at the start, when the number of players is known
+    devDeck: [],
+    devDeckCount: 0,
     roads: {},
     buildings: {},
     step: 'lobby',
@@ -440,6 +494,9 @@ export function createState(data: SetupData, random: Random): GameState {
     freeRoads: 0,
     pendingDiscard: {},
     resumeStep: 'main',
+    builders: [],
+    buildAfter: null,
+    deadline: null,
     longestRoad: { holder: null, length: 0 },
     largestArmy: { holder: null, size: 0 },
     trade: null,
@@ -458,13 +515,13 @@ export function playerView(G: GameState, playerID: PID | null | undefined): Game
     players[p] = p === playerID ? { ...s, handCount, devCount }
       : { ...s, hand: null, dev: null, handCount, devCount, hiddenVP: G.winner ? s.hiddenVP : 0 };
   }
-  return { ...G, players, devDeck: [] };
+  return { ...G, players, devDeck: [], now: Date.now() };
 }
 
 export const HexSettlers: Game<GameState, Record<string, unknown>, SetupData> = {
   name: GAME_NAME,
   minPlayers: 2,
-  maxPlayers: 4,
+  maxPlayers: MAX_PLAYERS,
   disableUndo: true,
   validateSetupData,
   setup: ({ random }, data) => createState(data!, random as unknown as Random),

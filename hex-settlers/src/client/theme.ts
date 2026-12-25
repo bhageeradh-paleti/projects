@@ -28,5 +28,9 @@ const PLAYERS = [
   { color: '#1f4fd8', on: '#ffffff', shape: 'M0-3.8 3.8 3H-3.8Z' },
   { color: '#fffaf0', on: '#17130e', shape: 'M-3-3H3V3H-3Z' },
   { color: '#00b8c4', on: '#17130e', shape: 'M0-4.2 4.2 0 0 4.2-4.2 0Z' },
+  { color: '#a855f7', on: '#17130e', shape: 'M0.0 -4.9L1.2 -1.7L4.7 -1.5L2.0 0.6L2.9 4.0L0.0 2.1L-2.9 4.0L-2.0 0.6L-4.7 -1.5L-1.2 -1.7Z' },
+  { color: '#f58a1f', on: '#17130e', shape: 'M-1.4-4.1H1.4V-1.4H4.1V1.4H1.4V4.1H-1.4V1.4H-4.1V-1.4H-1.4Z' },
+  { color: '#b6e33d', on: '#17130e', shape: 'M-4.2 0a4.2 4.2 0 1 0 8.4 0a4.2 4.2 0 1 0-8.4 0ZM-1.9 0a1.9 1.9 0 1 1 3.8 0a1.9 1.9 0 1 1-3.8 0Z' },
+  { color: '#23202b', on: '#ffffff', shape: 'M-4-3.6H4V-1H-4ZM-4 1H4V3.6H-4Z' },
 ];
 export const player = (pid: string) => PLAYERS[Number(pid) % PLAYERS.length];

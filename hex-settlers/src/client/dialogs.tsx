@@ -15,7 +15,7 @@ export function DiscardDialog({ G, me, pk, moves }: Common) {
   return (
     <Modal opened={need > 0} onClose={() => {}} withCloseButton={false} title={<b>Discard {need} cards</b>} centered>
       <Stack>
-        <Text size="sm">A 7 was rolled and you hold more than {pk.rules.discardLimit} cards. Pick {need} to give back to the bank.</Text>
+        <Text size="sm">A 7 was rolled and you hold more than {G.house.discardLimit} cards. Pick {need} to give back to the bank.</Text>
         <BundlePicker value={b} onChange={setB} resources={pk.resources} max={G.players[me]?.hand ?? {}} total={need} />
         <Button disabled={sumOf(b) !== need} onClick={() => moves.discard(strip(b))}>Discard ({sumOf(b)}/{need})</Button>
       </Stack>

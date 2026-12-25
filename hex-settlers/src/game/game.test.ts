@@ -1,16 +1,16 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { INVALID_MOVE } from 'boardgame.io/core';
 import { Client } from 'boardgame.io/client';
 import { Local } from 'boardgame.io/multiplayer';
 import { createState, HexSettlers, moves, playerView, validateSetupData, type Random } from './game';
 import { buildGraph, edgeKey, graphOf } from './hex';
-import { BUILTIN_MAPS, resolveMap, validateMap, autoHarbors } from './maps';
+import { BUILTIN_MAPS, mapFor, maxPlayers, resolveMap, validateMap, autoHarbors } from './maps';
 import { PACKS } from './packs';
 import {
   cantBuild, count, harborRatios, legalRoads, legalSetupRoads, legalSetupVillages, legalTowns, legalVillages,
-  longestRoadOf, pack, robberHexes, robberVictims, setupPlayer, totalVP,
+  houseLines, longestRoadOf, pack, publicVP, robberHexes, robberVictims, scaled, setupPlayer, standardRules, totalVP,
 } from './rules';
-import type { GameState, MapDef, PID } from './types';
+import type { GameState, HouseRules, MapDef, PID } from './types';
 
 function seeded(seed: number): Random {
   let a = seed;
@@ -36,9 +36,9 @@ function seeded(seed: number): Random {
 
 const classic = BUILTIN_MAPS[0];
 
-function newGame(n = 3, seed = 1, map: MapDef = classic, packId = 'base') {
+function newGame(n = 3, seed = 1, map: MapDef = classic, packId = 'base', rules: Partial<HouseRules> = {}) {
   const random = seeded(seed);
-  const G = createState({ packId, map }, random);
+  const G = createState({ packId, map, rules }, random);
   const playOrder = Array.from({ length: n }, (_, i) => String(i));
   const call = (name: keyof typeof moves, pid: PID, ...args: unknown[]) =>
     (moves[name] as (...a: unknown[]) => unknown)({ G, ctx: { playOrder }, playerID: pid, random }, ...args);
@@ -50,7 +50,7 @@ function checkInvariants(G: GameState) {
   const p = pack(G);
   for (const r of p.resources) {
     const inHands = G.order.reduce((s, pid) => s + (G.players[pid].hand![r.id] ?? 0), 0);
-    expect(G.bank[r.id] + inHands).toBe(p.rules.bankPerResource);
+    expect(G.bank[r.id] + inHands).toBe(scaled(p.rules.bankPerResource, G.order.length));
     expect(G.bank[r.id]).toBeGreaterThanOrEqual(0);
     for (const pid of G.order) expect(G.players[pid].hand![r.id] ?? 0).toBeGreaterThanOrEqual(0);
   }
@@ -75,8 +75,8 @@ function setupAll(G: GameState, call: ReturnType<typeof newGame>['call'], random
 }
 
 /** A simple bot: only ever picks options the rules module says are legal, so any INVALID_MOVE is a bug. */
-function playToEnd(seed: number, n: number, map: MapDef, packId: string) {
-  const { G, call, random } = newGame(n, seed, map, packId);
+function playToEnd(seed: number, n: number, map: MapDef, packId: string, rules: Partial<HouseRules> = {}) {
+  const { G, call, random } = newGame(n, seed, map, packId, rules);
   const ok = (r: unknown) => expect(r).not.toBe(INVALID_MOVE);
   const pk = PACKS[packId];
   const pickR = <T,>(a: T[]) => a[Math.floor(random.Number() * a.length)];
@@ -99,6 +99,14 @@ function playToEnd(seed: number, n: number, map: MapDef, packId: string) {
     }
     const pid = G.turn;
     const me = G.players[pid];
+    if (G.house.buildBetween && G.step === 'main') for (const p of G.order) if (p !== pid && !G.builders.includes(p) && random.Number() < 0.2) ok(call('askToBuild', p, true));
+    if (G.step === 'build') {
+      if (!cantBuild(G, pid, 'town')) ok(call('buildTown', pid, pickR(legalTowns(G, pid))));
+      else if (!cantBuild(G, pid, 'village')) ok(call('buildVillage', pid, pickR(legalVillages(G, pid))));
+      else if (!cantBuild(G, pid, 'dev')) ok(call('buyDev', pid));
+      else ok(call('endTurn', pid));
+      continue;
+    }
     if (G.step === 'roll') {
       const bandit = me.dev!.find((c) => c.id === 'bandit' && c.boughtTurn !== G.turnNo);
       if (bandit && !G.devPlayed && random.Number() < 0.5) ok(call('playDev', pid, 'bandit'));
@@ -201,6 +209,12 @@ describe('maps', () => {
     expect(board.hexes.find((h) => h.id === robber)!.terrain).toBe('dunes');
     expect(board.harbors.every((h) => h.kind !== 'random')).toBe(true);
   });
+  it('never deals 6s and 8s next to each other on the built-in maps', () => {
+    for (const m of BUILTIN_MAPS.slice(1)) for (let seed = 1; seed <= 60; seed++) {
+      const { board } = resolveMap(m, PACKS.base, seeded(seed));
+      expect(validateMap({ name: m.name, hexes: board.hexes, harbors: [] }, PACKS.base).warnings.filter((w) => w.startsWith('6/8'))).toEqual([]);
+    }
+  });
   it('autoHarbors spreads harbors without shared corners', () => {
     const hs = autoHarbors(classic.hexes, 9);
     expect(hs).toHaveLength(9);
@@ -210,7 +224,14 @@ describe('maps', () => {
     expect(validateSetupData(undefined, 3)).toBeTruthy();
     expect(validateSetupData({ packId: 'nope', map: classic }, 3)).toBeTruthy();
     expect(validateSetupData({ packId: 'base', map: classic, vpTarget: 99 }, 3)).toBeTruthy();
-    expect(validateSetupData({ packId: 'base', map: classic }, 5)).toBeTruthy();
+    expect(validateSetupData({ packId: 'base', map: classic }, 9)).toBeTruthy();
+    expect(validateSetupData({ packId: 'base', map: classic }, 1)).toBeTruthy();
+    expect(validateSetupData({ packId: 'base', map: classic }, 8)).toMatch(/up to 7 players/);
+    const rules = standardRules(PACKS.base);
+    expect(validateSetupData({ packId: 'base', map: classic, rules }, 4)).toBeUndefined();
+    for (const bad of [{ discardLimit: 2 }, { discardLimit: 7.5 }, { turnSeconds: 1 }, { turnSeconds: '60' }, { quietRounds: 99 }, { quietRounds: null }, { sparingBandit: 'yes' }, { buildBetween: 1 }])
+      expect(validateSetupData({ packId: 'base', map: classic, rules: { ...rules, ...bad } as never }, 4), JSON.stringify(bad)).toBeTruthy();
+    for (const bad of [null, 'x', 5]) expect(validateSetupData({ packId: 'base', map: classic, rules: bad as never }, 4)).toBeTruthy();
     expect(validateSetupData({ packId: 'base', map: classic }, 4)).toBeUndefined();
   });
 });
@@ -397,6 +418,254 @@ describe('rules', () => {
   });
 });
 
+describe('5 to 8 players', () => {
+  it('has a built-in map for every table size, and says how many a map holds', () => {
+    for (let n = 2; n <= 8; n++) {
+      const m = BUILTIN_MAPS[mapFor(n)];
+      expect(validateSetupData({ packId: 'base', map: m }, n)).toBeUndefined();
+      expect(m.hexes.length / n).toBeGreaterThan(4.5);
+    }
+    expect(maxPlayers(classic)).toBe(7);
+    expect(maxPlayers(BUILTIN_MAPS[3])).toBe(8);
+    expect(maxPlayers({ ...classic, hexes: [] })).toBe(0);
+  });
+
+  it('never runs out of setup spots on a map that says it has room, however badly people place', () => {
+    for (let n = 2; n <= 8; n++) {
+      // the smallest blob of hexes that is allowed for n players
+      const blob = BUILTIN_MAPS[3].hexes.map((h) => [h, Math.max(Math.abs(h.q), Math.abs(h.r), Math.abs(h.q + h.r))] as const).sort((a, b) => a[1] - b[1]).map(([h]) => h);
+      const hexes = blob.slice(0, blob.findIndex((_, i) => maxPlayers({ ...classic, hexes: blob.slice(0, i) }) >= n));
+      for (let seed = 1; seed <= 6; seed++) {
+        const { G, call, random } = newGame(n, seed, { name: 'blob', hexes, harbors: [] });
+        while (G.step === 'place-village' || G.step === 'place-road') {
+          if (G.step === 'place-village') {
+            // greedy: always the spot that blocks the most others
+            const spots = legalSetupVillages(G);
+            const blocks = (v: string) => graphOf(G.board).vertices[v].adj.filter((a) => spots.includes(a)).length + random.Number() / 2;
+            const best = spots.map((v) => [v, blocks(v)] as const).sort((x, y) => y[1] - x[1])[0];
+            expect(call('placeSetupVillage', G.turn, best[0])).not.toBe(INVALID_MOVE);
+          } else expect(call('placeSetupRoad', G.turn, legalSetupRoads(G)[0])).not.toBe(INVALID_MOVE);
+        }
+        expect(Object.keys(G.buildings)).toHaveLength(2 * n);
+      }
+    }
+  });
+
+  it('grows the bank and the deck with the table', () => {
+    const size = (n: number) => { const { G } = newGame(n, 1, BUILTIN_MAPS[3]); return [G.bank.ore, G.devDeck.length, G.devDeckCount]; };
+    expect(size(4)).toEqual([19, 25, 25]);
+    expect(size(5)).toEqual([24, 33, 33]);
+    expect(size(6)).toEqual([24, 33, 33]);
+    expect(size(8)).toEqual([29, 38, 38]);
+  });
+
+  it('sizes them by who actually sits down', () => {
+    const random = seeded(1);
+    const G = createState({ packId: 'base', map: BUILTIN_MAPS[3] }, random);
+    moves.start({ G, ctx: { playOrder: ['0', '1', '2', '3', '4', '5', '6', '7'] } as never, playerID: '0', random }, ['0', '3', '6']);
+    expect(G.bank.ore).toBe(19);
+  });
+
+  it('deals random cells evenly: whole sets first, then a part of one', () => {
+    const { board } = resolveMap(BUILTIN_MAPS[3], PACKS.base, seeded(4));
+    for (const [t, k] of Object.entries(PACKS.base.defaultPool.terrains)) {
+      const got = board.hexes.filter((h) => h.terrain === t).length;
+      expect(got).toBeGreaterThanOrEqual(2 * k);
+      expect(got).toBeLessThanOrEqual(3 * k);
+    }
+  });
+});
+
+describe('house rules', () => {
+  const dice = (random: Random, ...rolls: number[]) => { let i = 0; random.D6 = () => rolls[Math.min(i++, rolls.length - 1)]; };
+  const ready = (n: number, seed: number, rules: Partial<HouseRules>, map = classic) => {
+    const g = newGame(n, seed, map, 'base', rules);
+    setupAll(g.G, g.call, g.random);
+    return g;
+  };
+  const rich = (G: GameState, p: PID) => { for (const r of Object.keys(G.bank)) { G.bank[r] -= 4; G.players[p].hand![r] += 4; } };
+
+  it('are the standard ones unless chosen, and list only what differs', () => {
+    expect(newGame(3).G.house).toEqual({ discardLimit: 7, turnSeconds: 60, quietRounds: 0, sparingBandit: false, buildBetween: false });
+    expect(houseLines(newGame(3).G)).toEqual(['Turns last 60 seconds at most']); // always said, as it can catch people out
+    expect(houseLines(newGame(3, 1, classic, 'base', { turnSeconds: 0 }).G)).toEqual([]);
+    expect(houseLines(newGame(3, 1, classic, 'base', { discardLimit: 99, turnSeconds: 90, quietRounds: 2, sparingBandit: true, buildBetween: true }).G)).toHaveLength(5);
+  });
+
+  it('discard limit: a 7 leaves hands up to the limit alone', () => {
+    const { G, call, random } = ready(2, 5, { discardLimit: 99 });
+    rich(G, G.order[1]);
+    dice(random, 3, 4);
+    call('roll', G.turn);
+    expect(G.step).toBe('robber');
+  });
+
+  it('quiet start: 7s are rolled again in the first rounds only', () => {
+    const { G, call, random } = ready(2, 5, { quietRounds: 1 });
+    for (const p of [0, 1]) {
+      dice(random, 3, 4, 1, 6, 2, 2);
+      expect(G.turn).toBe(G.order[p]);
+      call('roll', G.turn);
+      expect(G.dice).toEqual([2, 2]);
+      call('endTurn', G.turn);
+    }
+    dice(random, 3, 4);
+    call('roll', G.turn);
+    expect(G.dice).toEqual([3, 4]);
+  });
+
+  it('sparing Bandit: keeps away from players with 2 points or fewer, as far as the map allows', () => {
+    const { G, call } = ready(3, 5, { sparingBandit: true });
+    const [a, b, c] = G.order;
+    G.step = 'robber';
+    G.turn = a;
+    const touches = (hex: string, p: PID) => graphOf(G.board).hexCorners[hex].some((v) => G.buildings[v]?.owner === p);
+    expect(robberHexes(G).length).toBeGreaterThan(0);
+    for (const h of robberHexes(G)) expect(touches(h, b) || touches(h, c)).toBe(false);
+    const nearB = G.board.hexes.find((h) => h.id !== G.robber && touches(h.id, b))!.id;
+    expect(call('moveRobber', a, nearB)).toBe(INVALID_MOVE);
+    // b grows past 2 points: fair game, unless c is there too
+    const [v] = Object.entries(G.buildings).find(([, x]) => x.owner === b)!;
+    G.buildings[v] = { owner: b, kind: 'town' };
+    expect(publicVP(G, b)).toBe(3);
+    expect(robberHexes(G).some((h) => touches(h, b))).toBe(true);
+    // nowhere to go: any hex will do, but there's nobody to steal from
+    const g = graphOf(G.board);
+    G.buildings = Object.fromEntries(Object.keys(g.vertices).map((x) => [x, { owner: c, kind: 'village' as const }]));
+    const vp = pack(G).pieces.village.vp;
+    pack(G).pieces.village.vp = 0;
+    try {
+      expect(robberHexes(G)).toHaveLength(G.board.hexes.length - 1);
+      expect(robberVictims(G, robberHexes(G)[0], a)).toEqual([]);
+    } finally { pack(G).pieces.village.vp = vp; }
+  });
+
+  it('building between turns: only those who asked and can build get a go, in turn order', () => {
+    const { G, call, random } = ready(4, 5, { buildBetween: true });
+    const [a, b, c, d] = G.order;
+    expect(call('askToBuild', a, true)).toBe(INVALID_MOVE); // it's their turn
+    dice(random, 1, 1);
+    call('roll', a);
+    for (const p of [b, c, d]) for (const r of Object.keys(G.bank)) { G.bank[r] += G.players[p].hand![r]; G.players[p].hand![r] = 0; }
+    rich(G, d); rich(G, b);
+    for (const p of [d, c, b]) expect(call('askToBuild', p, true)).not.toBe(INVALID_MOVE);
+    const no = G.turnNo;
+    call('endTurn', a);
+    expect([G.step, G.turn, G.turnNo]).toEqual(['build', b, no]);
+    // building and buying only
+    expect(call('roll', b)).toBe(INVALID_MOVE);
+    expect(call('bankTrade', b, 'ore', 'wool')).toBe(INVALID_MOVE);
+    expect(call('offerTrade', b, { ore: 1 }, { wool: 1 })).toBe(INVALID_MOVE);
+    G.players[b].dev!.push({ id: 'pathfinders', boughtTurn: -1 });
+    expect(call('playDev', b, 'pathfinders')).toBe(INVALID_MOVE);
+    expect(call('buyDev', b)).not.toBe(INVALID_MOVE);
+    expect(call('askToBuild', a, true)).toBe(INVALID_MOVE); // not during the building itself
+    call('endTurn', b);
+    expect([G.step, G.turn]).toEqual(['build', d]); // c has nothing to build with
+    call('endTurn', d);
+    expect([G.step, G.turn, G.turnNo]).toEqual(['roll', b, no + 1]);
+    expect(G.builders).toEqual([]);
+    // a card bought there can be played on their own next turn
+    const card = G.players[b].dev!.at(-1)!;
+    expect(card.boughtTurn).toBeLessThan(G.turnNo);
+  });
+
+  it('building between turns: ends by itself when nothing more can be built, and can be taken back', () => {
+    const { G, call, random } = ready(3, 5, { buildBetween: true });
+    const [a, b, c] = G.order;
+    dice(random, 1, 1);
+    call('roll', a);
+    for (const p of [b, c]) for (const r of Object.keys(G.bank)) { G.bank[r] += G.players[p].hand![r]; G.players[p].hand![r] = 0; }
+    for (const r of ['wool', 'grain', 'ore']) { G.bank[r]--; G.players[b].hand![r]++; }
+    call('askToBuild', b, true);
+    call('askToBuild', c, true);
+    call('askToBuild', c, false);
+    expect(G.builders).toEqual([b]);
+    call('endTurn', a);
+    expect(G.step).toBe('build');
+    call('buyDev', b);
+    expect([G.step, G.turn]).toEqual(['roll', b]);
+  });
+
+  it('building between turns is off unless chosen', () => {
+    const { G, call } = ready(3, 5, {});
+    expect(call('askToBuild', G.order[1], true)).toBe(INVALID_MOVE);
+  });
+
+  it('reaching the target while building between turns wins right away', () => {
+    const { G, call, random } = ready(3, 5, { buildBetween: true });
+    const [a, , c] = G.order;
+    dice(random, 1, 1);
+    call('roll', a);
+    rich(G, c);
+    G.vpTarget = 3;
+    call('askToBuild', c, true);
+    call('endTurn', a);
+    expect([G.step, G.turn]).toEqual(['build', c]);
+    expect(call('buildTown', c, legalTowns(G, c)[0])).not.toBe(INVALID_MOVE);
+    expect([G.winner, G.step, G.deadline]).toEqual([c, 'over', null]);
+  });
+
+  it('wins right away on someone else\'s turn, when their village passes on the Great Road', () => {
+    const { G, call } = ready(3, 5, {});
+    const [a, b, c] = G.order;
+    const g = graphOf(G.board);
+    const around = (hex: string) => g.hexCorners[hex].slice(0, 5).map((v, i) => edgeKey(v, g.hexCorners[hex][i + 1]));
+    const cut = g.hexCorners['0,0'][2];
+    const spur = g.vertices[cut].edges.find((e) => !around('0,0').includes(e))!;
+    G.buildings = {};
+    G.roads = { ...Object.fromEntries(around('0,0').map((e) => [e, a])), ...Object.fromEntries(around('2,0').map((e) => [e, b])), [spur]: c };
+    G.longestRoad = { holder: a, length: 5 };
+    Object.assign(G, { step: 'main', turn: c, vpTarget: 2 });
+    rich(G, c);
+    expect(call('buildVillage', c, cut)).not.toBe(INVALID_MOVE);
+    expect(G.longestRoad.holder).toBe(b);
+    expect([G.winner, G.step]).toEqual([b, 'over']);
+    expect(G.log.at(-1)).toMatchObject({ pid: b, ev: { k: 'win' } });
+    expect(G.turn).toBe(b); // the screens show the winner, not whoever was building
+  });
+
+  it('turn limit: only the clock can end someone else\'s turn', () => {
+    const now = vi.spyOn(Date, 'now');
+    try {
+      let t = 1_000_000;
+      now.mockImplementation(() => t);
+      const { G, call, random } = newGame(3, 5, classic, 'base', { turnSeconds: 60 });
+      expect(call('timeUp', '1')).toBe(INVALID_MOVE); // no clock during setup
+      setupAll(G, call, random);
+      const [a, b, c] = G.order;
+      expect(G.deadline).toBe(t + 60_000);
+      expect(playerView(G, b).now).toBe(t); // lets each device correct for its own clock
+      t += 59_000;
+      expect(call('timeUp', b)).toBe(INVALID_MOVE);
+      dice(random, 1, 1);
+      call('roll', a);
+      expect(G.deadline).toBe(1_060_000); // one clock for the whole turn
+      t += 1_000;
+      expect(call('timeUp', '7')).toBe(INVALID_MOVE); // not at the table
+      expect(call('timeUp', b)).not.toBe(INVALID_MOVE);
+      expect(G.log.at(-1)).toMatchObject({ pid: a, text: 'ran out of time' });
+      expect([G.turn, G.step, G.deadline]).toEqual([b, 'roll', t + 60_000]);
+      // a 7: whoever must discard gets a fresh clock, then the roller does
+      for (const p of [a, c]) rich(G, p);
+      dice(random, 3, 4);
+      call('roll', b);
+      expect(G.step).toBe('discard');
+      t += 60_000;
+      const before = count(G.players[a].hand);
+      expect(call('timeUp', c)).not.toBe(INVALID_MOVE);
+      expect(count(G.players[a].hand)).toBe(Math.ceil(before / 2));
+      expect([G.turn, G.step, G.deadline]).toEqual([b, 'robber', t + 60_000]);
+      // still away: the bandit moves by itself and the turn ends
+      t += 60_000;
+      const bandit = G.robber;
+      call('timeUp', a);
+      expect(G.robber).not.toBe(bandit);
+      expect([G.turn, G.step]).toEqual([c, 'roll']);
+    } finally { now.mockRestore(); }
+  });
+});
+
 describe('full games (random bots)', () => {
   const cases: [number, number, number, string][] = [];
   for (let seed = 1; seed <= 12; seed++) cases.push([seed, 2 + (seed % 3), seed % 3, seed % 4 === 0 ? 'frontier' : 'base']);
@@ -404,6 +673,16 @@ describe('full games (random bots)', () => {
     const G = playToEnd(seed, n, BUILTIN_MAPS[mapIdx], packId);
     expect(G.winner).not.toBeNull();
     expect(totalVP(G, G.winner!)).toBeGreaterThanOrEqual(G.vpTarget);
+  });
+});
+
+describe('full games with 5 to 8 players and house rules (random bots)', () => {
+  const all: Partial<HouseRules> = { discardLimit: 9, turnSeconds: 60, quietRounds: 2, sparingBandit: true, buildBetween: true };
+  const cases = [5, 6, 7, 8].flatMap((n) => [[n, 'base', {}], [n, 'base', all], [n, 'frontier', all]] as const);
+  it.each(cases)('%i players, pack %s, rules %j reaches a winner', (n, packId, rules) => {
+    const G = playToEnd(100 + n, n, BUILTIN_MAPS[mapFor(n)], packId, rules);
+    expect(G.winner).not.toBeNull();
+    if (G.house.buildBetween) expect(G.turnNo).toBeGreaterThan(n);
   });
 });
 
