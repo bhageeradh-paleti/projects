@@ -1,5 +1,5 @@
 import { DIRS, hexId, hexRange, cornerIds, sideEdge, lattice } from './hex';
-import type { Board, MapDef, MapHarbor, MapHex, NumberCell, Pack } from './types';
+import type { Board, BoardHex, MapDef, MapHarbor, MapHex, NumberCell, Pack } from './types';
 
 const MAX_HEXES = 80;
 const MAX_COORD = 12;
@@ -99,6 +99,25 @@ export function validateMap(map: unknown, pack: Pack): Validation {
 export function maxPlayers(map: { hexes: { q: number; r: number }[] }): number {
   const corners = new Set(map.hexes.flatMap((h) => cornerIds(h.q, h.r))).size;
   return Math.min(MAX_PLAYERS, Math.floor((corners + 3) / 8));
+}
+
+/** The hexes with land on every side, which a hidden map covers. */
+export function inlandHexes(hexes: { q: number; r: number }[]): string[] {
+  const land = new Set(hexes.map((h) => hexId(h.q, h.r)));
+  return hexes.filter((h) => DIRS.every(([dq, dr]) => land.has(hexId(h.q + dq, h.r + dr)))).map((h) => hexId(h.q, h.r));
+}
+
+/** Deals the tiles of these hexes out again among them, without putting a 6 or 8 next to another if it can. */
+export function shuffleHexes(hexes: BoardHex[], ids: string[], rng: Rng) {
+  const spots = hexes.filter((h) => ids.includes(h.id));
+  const tiles = spots.map(({ terrain, number }) => ({ terrain, number }));
+  const red = new Set<string>();
+  for (let tries = 0; tries < 200; tries++) {
+    rng.Shuffle(tiles).forEach((t, i) => Object.assign(spots[i], t));
+    red.clear();
+    for (const h of hexes) if (h.number === 6 || h.number === 8) red.add(h.id);
+    if (!spots.some((h) => red.has(h.id) && DIRS.some(([dq, dr]) => red.has(hexId(h.q + dq, h.r + dr))))) return;
+  }
 }
 
 /** Why this many players can't use the map, or undefined if they can. */

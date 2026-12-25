@@ -105,6 +105,15 @@ const SCENES: Record<string, { g: string; lip: string; s: string }> = {
       peak(1, -2, 25, 46) +
       `<path d="M-37 26l4-9 9-1 4 8-3 5h-11zM-8 46l4-7 8-1 5 6-3 5H-5z" fill="#a9b6ca"/><path d="M-24 16l4 8-3 5h-6zM4 38l5 6-3 5H1z" fill="#5a677e"/><path d="M31 14l3.5 5-3.5 5-3.5-5zM37 24l2.5 3.5-2.5 3.5-2.5-3.500zM-31 19l2 3-2 3-2-3z" fill="#ffd267"/>`,
   },
+  /** A tile nobody has uncovered yet. */
+  hidden: {
+    g: '#5d7d8e',
+    lip: '#3a5564',
+    s:
+      `<path d="M-60-20Q-34-40-8-26T60-30V60H-60Z" fill="#6b8c9d"/><path d="M-60 12Q-26-8 6 6T60 0V60H-60Z" fill="#7c9cac"/><path d="M-60 40Q-20 22 16 34T60 28V60H-60Z" fill="#8fadbb"/>` +
+      `<g fill="none" stroke="#d3e2e8" stroke-width="2.6" stroke-linecap="round"><path d="M-40-28q9-9 18 0t18 0M8-38q8-8 16 0M-44 26q9-9 18 0M12 40q9-9 18 0t12-3"/></g>` +
+      `<text y="3" text-anchor="middle" dominant-baseline="central" font-size="38" font-weight="800" fill="#f3e6cb" stroke="#2f4755" stroke-width="5" stroke-linejoin="round" paint-order="stroke">?</text>`,
+  },
   dunes: {
     g: '#e6cf9a',
     lip: '#a88a4e',
@@ -204,6 +213,13 @@ Object.assign(ICONS, {
   map: `<g ${OUT}><path d="M-27-17L-9-24 9-17 27-24V17L9 24-9 17-27 24Z" fill="#8dbb78"/><path d="M-9-24V17M9-17V24" fill="none"/></g><path d="M0-9l8 4.500v9L0 9-8 4.500v-9Z" fill="#f6b73c" stroke="#2a1c10" stroke-width="1.8"/>`,
   eraser: `<g transform="rotate(-28)" ${OUT}><path d="M-25-11H25V11H-25Z" fill="#f08aa0"/><path d="M-3-11H25V11H-3Z" fill="#5f8fd6"/></g>`,
   logo: `<path d="M0-30 26-15V15L0 30-26 15V-15Z" fill="#f6b73c"/><path d="M-13 13V-3L0-15 13-3V13Z" fill="#17303e"/>`,
+  happy: `<circle r="27" fill="#f8cf5f" stroke="#2a1c10" stroke-width="2.4"/><path d="M-20 14A24 24 0 0 0 23 8 27 27 0 0 1-20 14Z" fill="#0002"/><g stroke="#2a1c10" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M-10-9V-4M10-9V-4M-13 6Q0 20 13 6"/></g>`,
+  laugh: `<circle r="27" fill="#f8cf5f" stroke="#2a1c10" stroke-width="2.4"/><path d="M-20 14A24 24 0 0 0 23 8 27 27 0 0 1-20 14Z" fill="#0002"/><g stroke="#2a1c10" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M-16-4L-10-10-4-4M4-4L10-10 16-4"/><path d="M-14 3H14Q12 19 0 19-12 19-14 3Z" fill="#7a2418"/><path d="M-9 5H9" stroke="#fffaf0" stroke-width="4"/></g>`,
+  wow: `<circle r="27" fill="#f8cf5f" stroke="#2a1c10" stroke-width="2.4"/><path d="M-20 14A24 24 0 0 0 23 8 27 27 0 0 1-20 14Z" fill="#0002"/><g stroke="#2a1c10" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M-15-17Q-10-21-5-17M5-17Q10-21 15-17" stroke-width="3"/><circle cx="-10" cy="-7" r="3.6" fill="#2a1c10" stroke="none"/><circle cx="10" cy="-7" r="3.6" fill="#2a1c10" stroke="none"/><ellipse cy="11" rx="6" ry="8" fill="#7a2418"/></g>`,
+  sly: `<circle r="27" fill="#f8cf5f" stroke="#2a1c10" stroke-width="2.4"/><path d="M-20 14A24 24 0 0 0 23 8 27 27 0 0 1-20 14Z" fill="#0002"/><g stroke="#2a1c10" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M-25-12Q0-17 25-12L23 1Q12 5 3-2H-3Q-12 5-23 1Z" fill="#c4342a"/><g stroke="none" fill="#fffaf0"><path d="M-16-6L-5-4Q-10 1-16-6ZM16-6L5-4Q10 1 16-6Z"/></g><path d="M-6 13Q6 17 13 8"/></g>`,
+  sad: `<circle r="27" fill="#a9c7e8" stroke="#2a1c10" stroke-width="2.4"/><path d="M-20 14A24 24 0 0 0 23 8 27 27 0 0 1-20 14Z" fill="#0002"/><g stroke="#2a1c10" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M-16-11L-7-14M16-11L7-14" stroke-width="3"/><path d="M-10-5V-1M10-5V-1M-10 15Q0 6 10 15"/><path d="M14 4Q19 11 14 13 9 11 14 4Z" fill="#fffaf0" stroke-width="1.8"/></g>`,
+  angry: `<circle r="27" fill="#f08a5c" stroke="#2a1c10" stroke-width="2.4"/><path d="M-20 14A24 24 0 0 0 23 8 27 27 0 0 1-20 14Z" fill="#0002"/><g stroke="#2a1c10" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M-17-13L-6-7M17-13L6-7"/><path d="M-9-2V1M9-2V1"/><path d="M-11 9H11V16H-11Z" fill="#fffaf0" stroke-width="2.6"/><path d="M-4 9V16M4 9V16" stroke-width="2"/></g>`,
+  hint: `<g ${OUT}><path d="M-9-20Q0-34 9-20" fill="none" stroke-width="3"/><path d="M-13-20H13L16-13H-16Z" fill="#a87b4f"/><path d="M-13-13H13V16H-13Z" fill="#ffe9ae"/><path d="M-16 16H16V24H-16Z" fill="#a87b4f"/></g><path d="M0-8Q9 3 4 10 0 14-4 10-9 3 0-8Z" fill="#f08a1f"/><path d="M0 1Q4 6 0 10-4 6 0 1Z" fill="#fff3cd"/>`,
   soundOn: `<path d="M-24-8H-13L1-20V20L-13 8H-24Z" fill="currentColor"/><path d="M9-9Q16 0 9 9M16-17Q29 0 16 17" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round"/>`,
   soundOff: `<path d="M-24-8H-13L1-20V20L-13 8H-24Z" fill="currentColor"/><path d="M10-8L25 8M25-8L10 8" stroke="currentColor" stroke-width="5" stroke-linecap="round"/>`,
 });

@@ -1,5 +1,5 @@
 import { ActionIcon, Group, Text, Tooltip } from '@mantine/core';
-import type { Bundle, PID, ResourceDef } from '../game/types';
+import type { Bundle, GameState, PID, ResourceDef } from '../game/types';
 import { Mark } from './svg';
 import { isDrawn, isImage, look, player } from './theme';
 
@@ -18,6 +18,10 @@ export const Dot = ({ pid, size = 18 }: { pid: PID; size?: number }) => (
     <Mark pid={pid} />
   </svg>
 );
+
+export const teamName = (G: GameState, pid: PID) => 'ABCD'[G.teams![pid]];
+/** The letter of a player's team, if there are teams. */
+export const TeamTag = ({ G, pid }: { G: GameState; pid: PID }) => (G.teams ? <span className="team-tag" role="img" aria-label={`Team ${teamName(G, pid)}`}>{teamName(G, pid)}</span> : null);
 
 /** An id's picture on its card colour. */
 export const Swatch = ({ id, size = 26 }: { id: string; size?: number }) => (

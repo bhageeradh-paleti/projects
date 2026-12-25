@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Button, Card, Center, Loader, Stack, Text, TextInput, Title } from '@mantine/core';
 import { Client } from 'boardgame.io/client';
 import { SocketIO } from 'boardgame.io/multiplayer';
@@ -6,6 +6,7 @@ import { GAME_NAME, HexSettlers } from '../game/game';
 import type { GameState } from '../game/types';
 import { clearSeat, getSeat, lobby, navigate, rememberedName, rememberName, SERVER, setSeat, type Seat } from './api';
 import { GameView } from './GameView';
+import type { ChatMessage } from './Reactions';
 
 export interface MatchPlayer { id: number; name?: string; isConnected?: boolean }
 type GameClient = ReturnType<typeof Client>;
@@ -14,6 +15,7 @@ function useGameClient(matchID: string, seat: Seat) {
   const [G, setG] = useState<GameState | null>(null);
   const [players, setPlayers] = useState<MatchPlayer[]>([]);
   const [connected, setConnected] = useState(false);
+  const [chat, setChat] = useState<ChatMessage[]>([]);
   const ref = useRef<GameClient | null>(null);
   useEffect(() => {
     const c = Client({
@@ -28,6 +30,7 @@ function useGameClient(matchID: string, seat: Seat) {
       if (s) setG(s.G as GameState);
       setConnected(!!s?.isConnected);
       setPlayers((c.matchData as MatchPlayer[] | undefined) ?? []);
+      setChat(c.chatMessages);
     });
     c.start();
     ref.current = c;
@@ -35,15 +38,16 @@ function useGameClient(matchID: string, seat: Seat) {
     const keepAwake = setInterval(() => fetch(`${SERVER}/games`).catch(() => {}), 5 * 60 * 1000);
     return () => { unsub(); c.stop(); clearInterval(keepAwake); };
   }, [matchID, seat.playerID, seat.credentials]);
-  return { G, players, connected, moves: ref.current?.moves as Record<string, (...a: unknown[]) => void> | undefined };
+  const send = useCallback((payload: string) => ref.current?.sendChatMessage(payload), []);
+  return { G, players, connected, chat, send, moves: ref.current?.moves as Record<string, (...a: unknown[]) => void> | undefined };
 }
 
 function Connected({ matchID, seat, onLeave }: { matchID: string; seat: Seat; onLeave: () => void }) {
-  const { G, players, connected, moves } = useGameClient(matchID, seat);
+  const { G, players, connected, chat, send, moves } = useGameClient(matchID, seat);
   if (!G || !moves) {
     return <Center h="100vh"><Stack align="center"><Loader /><Text c="dimmed">Connecting… (a sleeping free server can take up to a minute to wake)</Text></Stack></Center>;
   }
-  return <GameView G={G} me={seat.playerID} seat={seat} matchID={matchID} players={players} connected={connected} moves={moves} onLeave={onLeave} />;
+  return <GameView G={G} me={seat.playerID} seat={seat} matchID={matchID} players={players} connected={connected} chat={chat} send={send} moves={moves} onLeave={onLeave} />;
 }
 
 export function GameRoute({ matchID, rejoin }: { matchID: string; rejoin?: Seat }) {

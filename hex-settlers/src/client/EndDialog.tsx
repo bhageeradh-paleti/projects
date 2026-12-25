@@ -1,15 +1,16 @@
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { Alert, Button, Group, Modal, Stack, Text, Title, Tooltip } from '@mantine/core';
 import { GAME_NAME } from '../game/game';
-import { totalVP } from '../game/rules';
+import { sameTeam, score, totalVP } from '../game/rules';
 import type { GameState, PID, PlayerStats } from '../game/types';
 import { getSeat, lobby, navigate, setSeat, type Seat } from './api';
-import { Dot, Icon } from './ui';
+import { Dot, Icon, teamName, TeamTag } from './ui';
 
-const both = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]);
+export const both = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]);
+export const winText = (G: GameState, nameOf: (p: PID) => string) => `${both(G.winners.map(nameOf))} ${G.winners.length > 1 ? 'win' : 'wins'}!`;
 
 /** The next game with the same friends. A finished game takes no more moves, so this goes through the lobby. */
-export function useRematch(matchID: string, seat: Seat, name: string, over: boolean) {
+export function useRematch(matchID: string, seat: Seat, name: string, over: boolean, teams: GameState['teams']) {
   const [who, setWho] = useState<string[]>([]); // who has asked for one
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
@@ -31,7 +32,9 @@ export function useRematch(matchID: string, seat: Seat, name: string, over: bool
     setError(false);
     try {
       // the first to ask creates the game; everyone after gets the same one
-      const { nextMatchID } = await lobby.playAgain(GAME_NAME, matchID, { ...seat, unlisted: true });
+      const { players, setupData } = await lobby.getMatch(GAME_NAME, matchID);
+      const partners = teams && players.map((p) => String(p.id)).sort((a, b) => teams[a] - teams[b]);
+      const { nextMatchID } = await lobby.playAgain(GAME_NAME, matchID, { ...seat, unlisted: true, ...(partners && { setupData: { ...setupData, partners } }) });
       if (!getSeat(nextMatchID)) {
         const take = (playerID?: PID) => lobby.joinMatch(GAME_NAME, nextMatchID, { playerID, playerName: name });
         const res = await take(seat.playerID).catch(() => take()); // a new friend may have my old seat
@@ -84,7 +87,7 @@ const COLUMNS: [string, string, (s: PlayerStats) => number][] = [
 
 function StatsView({ G, nameOf }: { G: GameState; nameOf: (p: PID) => string }) {
   const { players, dice } = G.stats!;
-  const ranked = [...G.order].sort((a, b) => Number(b === G.winner) - Number(a === G.winner) || totalVP(G, b) - totalVP(G, a));
+  const ranked = [...G.order].sort((a, b) => score(G, b) - score(G, a) || (G.teams?.[a] ?? 0) - (G.teams?.[b] ?? 0) || totalVP(G, b) - totalVP(G, a));
   /** Whoever has the most of something, if anyone has any. */
   const most = (f: (s: PlayerStats) => number, say: (n: number) => string) => {
     const best = Math.max(...G.order.map((p) => f(players[p])));
@@ -100,12 +103,17 @@ function StatsView({ G, nameOf }: { G: GameState; nameOf: (p: PID) => string }) 
       <table className="stats">
         <thead><tr><th scope="col">Player</th><th scope="col">Points</th>{COLUMNS.map(([h, title]) => <th key={h} scope="col" title={title}>{h}</th>)}</tr></thead>
         <tbody>
-          {ranked.map((p) => (
-            <tr key={p}>
-              <th scope="row"><span><Dot pid={p} size={22} /><span>{nameOf(p)}</span></span></th>
-              <td><b>{totalVP(G, p)}</b></td>
-              {COLUMNS.map(([h, , f]) => <td key={h}>{f(players[p])}</td>)}
-            </tr>
+          {ranked.map((p, i) => (
+            <Fragment key={p}>
+              {G.teams && !(i && sameTeam(G, p, ranked[i - 1])) && (
+                <tr className="team"><th scope="row"><span><TeamTag G={G} pid={p} />Team {teamName(G, p)}</span></th><td><b>{score(G, p)}</b></td><td colSpan={COLUMNS.length} /></tr>
+              )}
+              <tr>
+                <th scope="row"><span><Dot pid={p} size={22} /><span>{nameOf(p)}</span></span></th>
+                <td>{G.teams ? totalVP(G, p) : <b>{totalVP(G, p)}</b>}</td>
+                {COLUMNS.map(([h, , f]) => <td key={h}>{f(players[p])}</td>)}
+              </tr>
+            </Fragment>
           ))}
         </tbody>
       </table>
@@ -124,7 +132,7 @@ export function EndDialog({ G, nameOf, opened, onClose, onHome, rematch }: {
       <Stack>
         <Stack align="center" gap="xs">
           <Icon id="trophy" size={72} />
-          <Title order={2}>{nameOf(G.winner)} wins!</Title>
+          <Title order={2} ta="center">{winText(G, nameOf)}</Title>
           {rematch.ask && <Text fw={650} ta="center" role="status">{rematch.ask}</Text>}
           <Group gap="xs" justify="center">
             <Button onClick={rematch.join} loading={rematch.busy}>{rematch.ask ? 'Join rematch' : 'Rematch'}</Button>

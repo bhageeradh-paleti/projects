@@ -7,22 +7,30 @@ export const pack = (G: GameState) => packOf(G.packId);
 export const graph = (G: GameState) => graphOf(G.board);
 
 // ---------- house rules and table size ----------
-export const standardRules = (p: Pack): HouseRules => ({ discardLimit: p.rules.discardLimit, turnSeconds: 60, quietRounds: 0, sparingBandit: false, buildBetween: false });
+export const standardRules = (p: Pack): HouseRules => ({ discardLimit: p.rules.discardLimit, turnSeconds: 60, quietRounds: 0, sparingBandit: false, buildBetween: false, rounds: 0, hiddenMap: false, teams: false });
+/** Points to win. A team adds up two players' points, so it needs half as many again. */
+export const standardTarget = (p: Pack, teams = false) => Math.round(p.rules.victoryTarget * (teams ? 1.5 : 1));
+export const maxTarget = (teams = false) => (teams ? 30 : 20);
+export const canTeam = (players: number) => players >= 4 && players % 2 === 0;
 
 const whole = (min: number, max: number) => (v: unknown) => Number.isInteger(v) && (v as number) >= min && (v as number) <= max;
 const yesNo = (v: unknown) => typeof v === 'boolean';
 const VALID: Record<keyof HouseRules, (v: unknown) => boolean> = {
   discardLimit: whole(5, 99), turnSeconds: (v) => v === 0 || whole(30, 600)(v), quietRounds: whole(0, 5), sparingBandit: yesNo, buildBetween: yesNo,
+  rounds: (v) => v === 0 || whole(5, 50)(v), hiddenMap: yesNo, teams: yesNo,
 };
 /** Checks rules from the network. */
 export const validRules = (rules: unknown): rules is Partial<HouseRules> =>
   !!rules && typeof rules === 'object' && Object.entries(rules).every(([k, v]) => Object.hasOwn(VALID, k) && VALID[k as keyof HouseRules](v));
 
-/** The house rules in words: any turn limit, and whatever else isn't standard. */
+/** The ways to play and house rules in words: any turn limit, and whatever else isn't standard. */
 export function houseLines(G: GameState): string[] {
   const h = G.house;
   const std = standardRules(pack(G));
   return [
+    h.rounds > 0 && `The game ends after ${h.rounds} rounds at the latest. Then the most points win`,
+    h.hiddenMap && 'Everyone starts on the coast, and inland tiles are hidden until someone builds next to them. Whoever uncovers one takes a card from it',
+    h.teams && "Teams of two: partners add up their points, see each other's cards and can't rob each other",
     h.turnSeconds > 0 && `Turns last ${h.turnSeconds} seconds at most`,
     h.discardLimit !== std.discardLimit && (h.discardLimit >= 99 ? 'Nobody discards on a 7' : `On a 7 you discard half if you hold more than ${h.discardLimit} cards`),
     h.quietRounds !== std.quietRounds && `No 7s in the first ${h.quietRounds === 1 ? 'round' : `${h.quietRounds} rounds`}`,
@@ -70,10 +78,23 @@ export const piecesUsed = (G: GameState, pid: PID, role: PieceRole) =>
 export const piecesLeft = (G: GameState, pid: PID, role: PieceRole) => pack(G).pieces[role].limit - piecesUsed(G, pid, role);
 
 // ---------- placement ----------
+/** How many of the 36 ways two dice can fall give this number: the dots on its token. */
+export const pips = (n: number | null) => (n ? 6 - Math.abs(7 - n) : 0);
+
+/** The three free corners with the most dots on the tiles around them, as a tip for a first village. */
+export function goodSpots(G: GameState): string[] {
+  const dots = Object.fromEntries(G.board.hexes.map((h) => [h.id, pips(h.number)]));
+  const worth = (v: string) => graph(G).vertices[v].hexes.reduce((s, h) => s + dots[h], 0);
+  return legalSetupVillages(G).sort((a, b) => worth(b) - worth(a)).slice(0, 3);
+}
+
 const freeByDistance = (G: GameState, v: string) => !G.buildings[v] && graph(G).vertices[v].adj.every((a) => !G.buildings[a]);
 
+/** With a hidden map everyone starts on the coast, as long as there is room. */
 export function legalSetupVillages(G: GameState): string[] {
-  return Object.keys(graph(G).vertices).filter((v) => freeByDistance(G, v));
+  const free = Object.keys(graph(G).vertices).filter((v) => freeByDistance(G, v));
+  const coast = G.seen ? free.filter((v) => graph(G).vertices[v].hexes.every((h) => G.seen!.includes(h))) : [];
+  return coast.length ? coast : free;
 }
 
 export function legalSetupRoads(G: GameState): string[] {
@@ -126,15 +147,14 @@ export const canBuildAnything = (G: GameState, pid: PID) => (['road', 'village',
 export const SPARED_VP = 2;
 const spared = (G: GameState, p: PID) => G.house.sparingBandit && p !== G.turn && G.order.includes(p) && publicVP(G, p) <= SPARED_VP;
 export function robberHexes(G: GameState): string[] {
-  const all = G.board.hexes.map((h) => h.id).filter((id) => id !== G.robber);
+  const all = G.board.hexes.map((h) => h.id).filter((id) => id !== G.robber && (!G.seen || G.seen.includes(id)));
   const g = graph(G);
   const open = all.filter((id) => !g.hexCorners[id].some((v) => G.buildings[v] && spared(G, G.buildings[v].owner)));
   return open.length ? open : all; // it has to go somewhere
 }
 export function robberVictims(G: GameState, hex: string, pid: PID): PID[] {
   const owners = new Set(graph(G).hexCorners[hex].map((v) => G.buildings[v]?.owner).filter(Boolean) as PID[]);
-  owners.delete(pid);
-  return [...owners].filter((p) => handSize(G, p) > 0 && !spared(G, p));
+  return [...owners].filter((p) => !sameTeam(G, p, pid) && handSize(G, p) > 0 && !spared(G, p));
 }
 
 // ---------- trading ----------
@@ -215,6 +235,12 @@ export function publicVP(G: GameState, pid: PID): number {
   return vp;
 }
 export const totalVP = (G: GameState, pid: PID) => publicVP(G, pid) + G.players[pid].hiddenVP;
+
+// ---------- teams ----------
+/** Also true for a player and themselves, so without teams everyone is a team of one. */
+export const sameTeam = (G: GameState, a: PID, b: PID) => a === b || (!!G.teams && G.teams[a] === G.teams[b]);
+/** What decides the game: a player's points, or both partners'. A kicked partner's buildings still count. */
+export const score = (G: GameState, pid: PID) => Object.keys(G.players).filter((p) => sameTeam(G, p, pid)).reduce((s, p) => s + totalVP(G, p), 0);
 
 export function setupPlayer(G: GameState): PID {
   const n = G.order.length;

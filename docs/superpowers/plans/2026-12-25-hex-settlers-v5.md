@@ -1,0 +1,31 @@
+# Hex Settlers v5: how to play, turn alerts, reactions, new ways to play
+
+**Why:** new friends should be able to learn in the game itself, nobody should miss a 60-second turn, and the table should feel livelier and less the same every time.
+
+Picked in chat on 2026-12-25 (features 1, 2, 3 and 5). The details below are my choices.
+
+## How to play
+- A short guide with pictures, open from the home page, the waiting room and during a game. It reads names, costs and numbers from the content pack, and explains whichever ways to play the game uses.
+- Hints while you play: one line about what to do now, and three strong corners ringed while you place villages. They stop once you've finished a game or hidden them; a switch in the guide brings them back.
+
+## Turn alerts
+- The browser tab's title says what is waiting for you: your turn, cards to discard, a trade offer. The last two now make a sound as well.
+- The phone vibrates (Android; iPhones don't allow it), and the screen stays on while a game is running.
+
+## Reactions
+- Six drawn faces and six phrases. They pop up on the sender's player card, or over the board if the card is scrolled out of view.
+- Sent through boardgame.io's chat: it checks who sent it, leaves the game state alone and still works after a win.
+
+## Ways to play (can be combined; chosen when the game is created)
+- **Fixed rounds:** the game ends after 8, 12, 16 or 20 rounds, or when someone reaches the target. Everyone gets the same number of turns. The most points win, hidden ones included; a tie is shared.
+- **Hidden map:** the coast and the Bandit's tile are visible, everything inland is hidden. A road or village uncovers the tiles it touches. After setup, whoever uncovers one takes a card from it. The Bandit can't go to a hidden tile. The server shuffles the hidden tiles at the start and never sends them to players, so neither the map picture nor the browser gives them away.
+- **Teams of two** (4, 6 or 8 players): partners sit opposite each other in turn order, add up their points (target 15 instead of 10) and see each other's cards. They can't rob each other, and trade as usual. Partners are picked in the waiting room and kept for a rematch. If a player is kicked, their buildings still count for the team.
+
+## Approaches considered
+- **Modes as house rules** (chosen) rather than one exclusive "mode": three independent switches combine freely and reuse the form, the checks and the rules list.
+- **Hiding tiles:** by distance from the coast (chosen); at random would leave holes in the coast and make setup a lottery.
+- **Partners:** "Be partners" swaps two seats (chosen), so teams are always complete; free team numbers would allow lopsided teams.
+- **Reactions as game moves:** rejected, because moves are refused after a win and would fill the game log.
+
+## Left out
+Free-text chat, giving cards to a partner for nothing, computer players, saved games.

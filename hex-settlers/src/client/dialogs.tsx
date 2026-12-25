@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Badge, Button, Group, Modal, Stack, Text, Title } from '@mantine/core';
-import { harborRatios } from '../game/rules';
+import { harborRatios, sameTeam } from '../game/rules';
 import type { Bundle, DevCardDef, GameState, Pack, PID } from '../game/types';
 import { calm } from './effects';
 import { BundlePicker, BundleView, Dot, Icon, ResourcePick, strip, sumOf, Swatch } from './ui';
@@ -47,7 +47,7 @@ export function DevPlayDialog({ card, onClose, G, me, pk, moves, nameOf }: Commo
   useEffect(() => { setMany({}); setWho(null); }, [card]);
   if (!card) return null;
   const pr = card.prompt ?? { type: 'none' };
-  const others = G.order.filter((p) => p !== me);
+  const others = G.order.filter((p) => !sameTeam(G, p, me));
   let choice: unknown;
   let ready = true;
   if (pr.type === 'resource') choice = res;
