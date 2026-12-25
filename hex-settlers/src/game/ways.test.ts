@@ -172,7 +172,7 @@ describe('ways to play', () => {
       checkInvariants(G);
     });
 
-    it('first villages go on the two outer rings; a first road that reaches a hidden tile uncovers it and gets its card', () => {
+    it('first villages go anywhere that touches no hidden tile, also once it is uncovered; a first road that reaches a hidden tile uncovers it and gets its card', () => {
       for (const n of [4, 6, 8]) {
         const map = BUILTIN_MAPS[mapFor(n, true)];
         const { G, call } = newGame(n, 3, map, 'base', { hiddenMap: true });
@@ -181,11 +181,14 @@ describe('ways to play', () => {
         const touches = (e: string) => [...new Set([g.edges[e].a, g.edges[e].b].flatMap((v) => g.vertices[v].hexes))].filter((h) => !G.seen!.includes(h));
         expect(legalSetupVillages(G).filter((v) => g.vertices[v].hexes.length === 3).length).toBeGreaterThan(20); // not only by the sea
         const covered = hidden(G).length;
+        let middle = 0;
         while (G.step.startsWith('place')) {
           if (G.step === 'place-village') {
             const spots = legalSetupVillages(G);
-            expect(spots.some((v) => g.vertices[v].hexes.some((h) => inland.includes(h)))).toBe(false); // not even next to an uncovered one
             const seen = [...G.seen!];
+            const free = Object.keys(g.vertices).filter((v) => ![v, ...g.vertices[v].adj].some((x) => G.buildings[x]));
+            expect(spots.sort()).toEqual(free.filter((v) => g.vertices[v].hexes.every((h) => seen.includes(h))).sort());
+            if (spots.some((v) => g.vertices[v].hexes.some((h) => inland.includes(h) && h !== G.robber))) middle++;
             expect(call('placeSetupVillage', G.turn, spots.find((v) => g.vertices[v].edges.some((e) => touches(e).length)) ?? spots[0])).not.toBe(INVALID_MOVE);
             expect(G.seen).toEqual(seen);
             continue;
@@ -201,11 +204,12 @@ describe('ways to play', () => {
           for (const r of Object.keys(G.bank)) expect(G.players[p].hand![r]).toBe(before[r] + (due[r] ?? 0));
         }
         expect(hidden(G).length).toBeLessThan(covered);
+        expect(middle).toBeGreaterThan(0);
         checkInvariants(G);
       }
     });
 
-    it('if the outer rings are full, a first village may touch hidden tiles and uncovers them', () => {
+    it('if there is no room elsewhere, a first village may touch hidden tiles and uncovers them', () => {
       const { G, call } = newGame(2, 3, big, 'base', { hiddenMap: true });
       const g = graphOf(G.board);
       const open = legalSetupVillages(G);

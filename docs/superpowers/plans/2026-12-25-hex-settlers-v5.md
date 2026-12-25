@@ -36,3 +36,4 @@ Free-text chat, giving cards to a partner for nothing, computer players, saved g
 - **No cooldown on reactions:** the list closes after each one, which is slow enough among friends.
 - **First roads uncover tiles too** (asked for after the build). First villages still go on the coast only, not next to a tile someone just uncovered. With 40 simulated setups each, about 4 of 6 tiles (4 players), 10 of 13 (6) and 19 of 23 (8) are still covered at the first roll, and there is no card for uncovering during setup.
 - **Two outer rings open, and every uncovered tile pays a card** (asked for after that; replaces the coast start and the setup exception above). Classic then hides nothing and Big Island one tile, so there is a new built-in Round Island (37 hexes), picked for hidden maps with up to 6 players.
+- **First villages may go next to uncovered tiles** (asked for last): any corner whose tiles are all uncovered, by the standard rules.
