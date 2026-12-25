@@ -29,3 +29,8 @@ Picked in chat on 2026-12-25 (features 1, 2, 3 and 5). The details below are my 
 
 ## Left out
 Free-text chat, giving cards to a partner for nothing, computer players, saved games.
+
+## Changed while building
+
+- **Hidden map: everyone starts on the coast.** With free setup only 1–2 of the 6 inland tiles of the Classic map were still covered at the first roll (4 players, 32 bot games), so there was nothing to explore. Starting on the coast leaves all 6, 13 or 24 covered. Bot games then take about a quarter to two fifths more rounds than without a hidden map. Two cards per uncovered tile instead of one made little difference, so it stays at one.
+- **No cooldown on reactions:** the list closes after each one, which is slow enough among friends.

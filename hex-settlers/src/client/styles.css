@@ -262,8 +262,9 @@ body { background: var(--bg); color: var(--ink); accent-color: var(--accent); sc
 .makes { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: 8px; }
 .makes > span { display: grid; justify-items: center; gap: 4px; text-align: center; line-height: 1.2; }
 .makes small { font-size: 13px; }
-.dots { display: flex; }
-.dots button { width: 20px; height: 32px; padding: 0; border: 0; background: radial-gradient(circle, var(--line) 4px, #0000 4.5px); cursor: pointer; }
+.guide .mantine-Button-root { flex: none; }
+.dots { display: flex; min-width: 0; }
+.dots button { width: 20px; min-width: 0; height: 32px; padding: 0; border: 0; background: radial-gradient(circle, var(--line) 4px, #0000 4.5px); cursor: pointer; }
 .dots button[aria-current] { background: radial-gradient(circle, var(--accent) 5px, #0000 5.5px); }
 
 /* results: one row per player, then how the dice fell */

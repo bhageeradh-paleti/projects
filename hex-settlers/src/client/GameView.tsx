@@ -77,7 +77,7 @@ export function GameView({ G: live, me, seat, matchID, players, connected, chat,
       else if (e.pid === me) { if (k === 'reveal' || (k === 'gain' && calm())) say(`You ${e.text}`, me); } // otherwise the cards fly in
       else if (!k || k === 'reveal' || k === 'robber' || k === 'play' || k === 'trade') say(e.pid === undefined ? e.text : `${nameOf(e.pid)} ${lineOf(e)}`, e.pid);
     }
-    if (G.winner && !prev.winner) banner(!G.winners.includes(me) ? winText(G, nameOf) : G.teams ? 'Your team wins!' : G.winners.length > 1 ? 'You share the win!' : 'You win!', G.winner);
+    if (G.winner && !prev.winner) banner(!G.winners.includes(me) ? winText(G, nameOf) : G.winners.some((p) => !sameTeam(G, p, me)) ? 'You share the win!' : G.teams ? 'Your team wins!' : 'You win!', G.winner);
     else if (!G.winner && (G.turn !== prev.turn || (prev.step === 'build' && G.step !== 'build') || prev.step === 'lobby') && G.step !== 'lobby') {
       const building = G.step === 'build';
       const mine = building ? 'Build now' : 'Your turn';

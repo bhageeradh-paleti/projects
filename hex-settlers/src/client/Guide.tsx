@@ -33,7 +33,7 @@ function pages(p: Pack, G?: GameState): { title: string; body: ReactNode }[] {
   const vpCard = p.devCards.find((c) => c.vp);
   const rules = p.rules;
   const extra = [
-    G?.house.teams && 'You and your partner win together, on the points you have between you. You see each other\'s cards, can\'t rob each other, and trade as usual.',
+    G?.house.teams && 'You and your partner win together, on the points you have between you. You see each other\'s cards, trade as usual, and nothing you do can take cards from your partner.',
     G?.house.hiddenMap && 'Everyone starts on the coast. Tiles with a question mark are hidden: whoever first builds next to one uncovers it for everyone and takes a card from it. The Bandit can\'t go to a hidden tile.'.replace('Bandit', p.robberName),
     !!G?.house.rounds && `The game stops after ${G.house.rounds} rounds if nobody has reached ${G.vpTarget} points. Then the most points win, secret ones too. A tie is shared.`,
   ].filter((x) => typeof x === 'string');
@@ -41,7 +41,7 @@ function pages(p: Pack, G?: GameState): { title: string; body: ReactNode }[] {
     {
       title: 'The goal',
       body: <>
-        <Text>Settle the island. {G?.house.teams ? 'The first team' : 'The first player'} to {G?.vpTarget ?? rules.victoryTarget} points wins{G && !G.house.teams ? '' : ' a standard game'}.</Text>
+        <Text>Settle the island. {G?.house.teams ? 'The first team' : 'The first player'} to {G?.vpTarget ?? rules.victoryTarget} points wins{G ? '' : ' a standard game'}.</Text>
         <ul className="guide-list">
           <li><Icon id="village" size={34} />Each {v}<Points n={village.vp} /></li>
           <li><Icon id="town" size={34} />Each {t}<Points n={town.vp} /></li>
