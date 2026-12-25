@@ -35,7 +35,7 @@ describe('full games with new ways to play (random bots)', () => {
   ];
   const cases = mixes.flatMap((rules, i) => [4, 6, 8].flatMap((n) => [[n, rules, i * 10 + n, false], [n, rules, i * 100 + n, true]] as const));
   it.each(cases)('%i players, %j, seed %i, host skips and kicks: %s: a full game', (n, rules, seed, hostActs) => {
-    const G = playToEnd(seed, n, BUILTIN_MAPS[mapFor(n)], seed % 2 ? 'base' : 'frontier', rules, hostActs);
+    const G = playToEnd(seed, n, BUILTIN_MAPS[mapFor(n, rules.hiddenMap)], seed % 2 ? 'base' : 'frontier', rules, hostActs);
     expect(G.winners.length).toBeGreaterThan(0);
     const best = Math.max(...G.order.map((p) => score(G, p)));
     const lastTeam = G.order.every((p) => sameTeam(G, p, G.order[0]));

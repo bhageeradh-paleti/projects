@@ -10,7 +10,7 @@ export function hint(G: GameState, me: PID): string | null {
     case 'place-village': return G.setupIndex < G.order.length
       ? 'Pick a corner between tiles with many dots: the more dots under a number, the more often it pays. The ringed corners are strong.'
       : `This ${village.toLowerCase()} pays out at once: one card from each tile it touches. Look for resources you don't have yet.`;
-    case 'place-road': return `Point the road at a corner where your next ${village.toLowerCase()} could go: at least two roads away from any other.`;
+    case 'place-road': return `Point the road at a corner where your next ${village.toLowerCase()} could go: at least two roads away from any other.${G.seen ? ' If it reaches a hidden tile, you uncover it and get a card from it.' : ''}`;
     case 'roll': return `Roll the dice. Every tile with that number pays the ${village.toLowerCase()}s and ${town.toLowerCase()}s around it.`;
     case 'robber': return `Pick a tile that hurts whoever is ahead. It pays nothing while the ${p.robberName} is there, and you steal a card from a player next to it.`;
     case 'build': return "Build or buy a card now if you like. You can't trade between turns.";

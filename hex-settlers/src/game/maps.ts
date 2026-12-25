@@ -101,10 +101,10 @@ export function maxPlayers(map: { hexes: { q: number; r: number }[] }): number {
   return Math.min(MAX_PLAYERS, Math.floor((corners + 3) / 8));
 }
 
-/** The hexes with land on every side, which a hidden map covers. */
+/** The hexes with two rings of land around them, which a hidden map covers. */
 export function inlandHexes(hexes: { q: number; r: number }[]): string[] {
   const land = new Set(hexes.map((h) => hexId(h.q, h.r)));
-  return hexes.filter((h) => DIRS.every(([dq, dr]) => land.has(hexId(h.q + dq, h.r + dr)))).map((h) => hexId(h.q, h.r));
+  return hexes.filter((h) => hexRange(2).every(([dq, dr]) => land.has(hexId(h.q + dq, h.r + dr)))).map((h) => hexId(h.q, h.r));
 }
 
 /** Deals the tiles of these hexes out again among them, without putting a 6 or 8 next to another if it can. */
@@ -246,8 +246,14 @@ export const BUILTIN_MAPS: MapDef[] = [
     hexes: grandIsland.map(([q, r]) => ({ q, r, terrain: 'random', number: 'random' })),
     harbors: autoHarbors(grandIsland.map(([q, r]) => ({ q, r })), 14),
   },
+  {
+    name: 'Round Island',
+    hexes: hexRange(3).map(([q, r]) => ({ q, r, terrain: 'random', number: 'random' })),
+    harbors: autoHarbors(hexRange(3).map(([q, r]) => ({ q, r })), 12),
+  },
 ];
 
-/** The smallest built-in map with elbow room for this many players. */
 export const isRoomy = (map: MapDef, players: number) => map.hexes.length > 4.5 * players;
-export const mapFor = (players: number) => BUILTIN_MAPS.findIndex((m) => isRoomy(m, players));
+/** The smallest built-in map with elbow room for this many players. A hidden map also needs a middle to hide, which smaller ones lack. */
+export const mapFor = (players: number, hiddenMap = false) =>
+  BUILTIN_MAPS.findIndex((m) => (hiddenMap && players < 7 ? m.name === 'Round Island' : isRoomy(m, players)));

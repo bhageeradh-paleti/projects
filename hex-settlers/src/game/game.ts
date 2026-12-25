@@ -102,7 +102,7 @@ function oneFromEach(G: GameState, pid: PID, hexes: string[]): Bundle {
   return gain;
 }
 
-/** Uncovers the hidden tiles round these corners. Whoever does it gets a card from each, but not during setup. */
+/** Uncovers the hidden tiles round these corners. Whoever does it gets a card from each. */
 function uncover(G: GameState, pid: PID, corners: string[]) {
   const found = [...new Set(corners.flatMap((v) => graph(G).vertices[v].hexes))].filter((h) => G.seen && !G.seen.includes(h));
   if (!found.length) return;
@@ -111,7 +111,7 @@ function uncover(G: GameState, pid: PID, corners: string[]) {
     const h = G.board.hexes.find((x) => x.id === id)!;
     return `${pack(G).terrains.find((t) => t.id === h.terrain)!.name}${h.number ? ` ${h.number}` : ''}`;
   });
-  const cards = G.turnNo ? oneFromEach(G, pid, found) : {};
+  const cards = oneFromEach(G, pid, found);
   log(G, pid, `uncovered ${names.join(', ')}${count(cards) ? ` and got ${fmtBundle(G, cards)}` : ''}`, { k: 'reveal', hexes: found, cards });
 }
 

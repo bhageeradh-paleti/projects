@@ -3,7 +3,7 @@ import { INVALID_MOVE } from 'boardgame.io/core';
 import { createState, moves, playerView, validateSetupData, type Random } from './game';
 import { graphOf } from './hex';
 import { hint } from './hints';
-import { BUILTIN_MAPS, inlandHexes } from './maps';
+import { BUILTIN_MAPS, inlandHexes, mapFor } from './maps';
 import { count, goodSpots, houseLines, legalRoads, legalSetupRoads, legalSetupVillages, legalTowns, pack, pips, robberHexes, robberVictims, sameTeam, score } from './rules';
 import { checkInvariants, classic, newGame, playToEnd, seeded, setupAll } from './testkit';
 import type { GameState, HouseRules, PID } from './types';
@@ -102,15 +102,25 @@ describe('ways to play', () => {
   });
 
   describe('hidden map', () => {
-    const big = BUILTIN_MAPS[2];
+    const big = BUILTIN_MAPS[mapFor(4, true)];
     const hidden = (G: GameState) => G.board.hexes.filter((h) => !G.seen!.includes(h.id));
+    const from = (G: GameState, hexes: string[]) => { // one card from each of these tiles
+      const due: Record<string, number> = {};
+      for (const id of hexes) {
+        const r = pack(G).terrains.find((x) => x.id === G.board.hexes.find((h) => h.id === id)!.terrain)!.produces;
+        if (r) due[r] = (due[r] ?? 0) + 1;
+      }
+      return due;
+    };
 
-    it('finds the tiles that don\'t touch the sea', () => {
-      expect(inlandHexes(classic.hexes).sort()).toEqual(['-1,0', '-1,1', '0,-1', '0,0', '0,1', '1,-1', '1,0']);
+    it('covers what lies inside the two outer rings, on a map that has enough of it', () => {
+      expect(inlandHexes(classic.hexes)).toEqual(['0,0']);
+      expect(inlandHexes(big.hexes).sort()).toEqual(['-1,0', '-1,1', '0,-1', '0,0', '0,1', '1,-1', '1,0']);
       expect(inlandHexes([{ q: 0, r: 0 }, { q: 1, r: 0 }])).toEqual([]);
+      for (const n of [2, 3, 4, 5, 6, 7, 8]) expect(hidden(newGame(n, n, BUILTIN_MAPS[mapFor(n, true)], 'base', { hiddenMap: true }).G).length).toBeGreaterThanOrEqual(6);
     });
 
-    it('starts with the coast and the Bandit in view, and never sends the rest to anyone', () => {
+    it('starts with two rings and the Bandit in view, and never sends the rest to anyone', () => {
       const { G } = newGame(3, 7, big, 'base', { hiddenMap: true });
       expect(hidden(G).map((h) => h.id).sort()).toEqual(inlandHexes(big.hexes).filter((id) => id !== G.robber).sort());
       for (const who of ['0', '2', null]) {
@@ -125,19 +135,20 @@ describe('ways to play', () => {
 
     it('shuffles the hidden tiles at the start, so the map gives nothing away', () => {
       const tiles = (G: GameState) => G.board.hexes.map((h) => `${h.terrain} ${h.number}`);
-      const boards = [1, 2, 3, 4, 5, 6].map((seed) => newGame(3, seed, classic, 'base', { hiddenMap: true }).G);
+      const map = { ...big, hexes: newGame(3, 1, big).G.board.hexes.map(({ q, r, terrain, number }) => ({ q, r, terrain, number })) }; // no random tiles
+      const known = newGame(3, 1, map).G;
+      const boards = [1, 2, 3, 4, 5, 6].map((seed) => newGame(3, seed, map, 'base', { hiddenMap: true }).G);
       expect(new Set(boards.map((G) => tiles(G).join())).size).toBeGreaterThan(1);
-      const known = newGame(3, 1).G;
       for (const G of boards) {
         expect([...tiles(G)].sort()).toEqual([...tiles(known)].sort()); // the same tiles
-        G.board.hexes.forEach((h, i) => { if (!inlandHexes(classic.hexes).includes(h.id)) expect(h).toEqual(known.board.hexes[i]); });
+        G.board.hexes.forEach((h, i) => { if (!inlandHexes(map.hexes).includes(h.id)) expect(h).toEqual(known.board.hexes[i]); });
         const g = graphOf(G.board);
         const reds = G.board.hexes.filter((h) => h.number === 6 || h.number === 8);
         for (const a of reds) for (const b of reds) if (a !== b) expect(g.hexCorners[a.id].filter((v) => g.hexCorners[b.id].includes(v)).length).toBeLessThan(2);
       }
     });
 
-    it('building uncovers what it touches; after setup the finder gets a card from each', () => {
+    it('building uncovers what it touches, and the builder gets a card from each', () => {
       const { G, call } = ready(2, { hiddenMap: true }, 3, big);
       const p = G.turn;
       G.step = 'main';
@@ -154,58 +165,58 @@ describe('ways to play', () => {
       const ev = G.log.findLast((x) => x.ev?.k === 'reveal')!.ev as { k: 'reveal'; hexes: string[]; cards: Record<string, number> };
       expect(ev.hexes.length).toBeGreaterThan(0);
       expect(hidden(G)).toHaveLength(before.hidden - ev.hexes.length);
-      const produce = (id: string) => pack(G).terrains.find((x) => x.id === G.board.hexes.find((h) => h.id === id)!.terrain)!.produces;
-      const due: Record<string, number> = {};
-      for (const id of ev.hexes) { const r = produce(id); if (r) due[r] = (due[r] ?? 0) + 1; }
+      const due = from(G, ev.hexes);
       expect(ev.cards).toEqual(due);
       const cost = pack(G).pieces.road.cost;
       for (const r of Object.keys(G.bank)) expect(G.players[p].hand![r]).toBe(before.hand[r] - (cost[r] ?? 0) + (due[r] ?? 0));
       checkInvariants(G);
     });
 
-    it('everyone starts on the coast, and a first road that reaches a hidden tile uncovers it, without a bonus', () => {
-      for (const [n, map] of [[4, classic], [6, BUILTIN_MAPS[2]], [8, BUILTIN_MAPS[3]]] as const) {
+    it('first villages go on the two outer rings; a first road that reaches a hidden tile uncovers it and gets its card', () => {
+      for (const n of [4, 6, 8]) {
+        const map = BUILTIN_MAPS[mapFor(n, true)];
         const { G, call } = newGame(n, 3, map, 'base', { hiddenMap: true });
         const g = graphOf(G.board);
         const inland = inlandHexes(map.hexes);
-        const touches = (e: string) => [g.edges[e].a, g.edges[e].b].flatMap((v) => g.vertices[v].hexes).filter((h) => !G.seen!.includes(h));
-        let revealed = 0;
+        const touches = (e: string) => [...new Set([g.edges[e].a, g.edges[e].b].flatMap((v) => g.vertices[v].hexes))].filter((h) => !G.seen!.includes(h));
+        expect(legalSetupVillages(G).filter((v) => g.vertices[v].hexes.length === 3).length).toBeGreaterThan(20); // not only by the sea
+        const covered = hidden(G).length;
         while (G.step.startsWith('place')) {
           if (G.step === 'place-village') {
             const spots = legalSetupVillages(G);
             expect(spots.some((v) => g.vertices[v].hexes.some((h) => inland.includes(h)))).toBe(false); // not even next to an uncovered one
             const seen = [...G.seen!];
-            expect(call('placeSetupVillage', G.turn, spots[0])).not.toBe(INVALID_MOVE);
+            expect(call('placeSetupVillage', G.turn, spots.find((v) => g.vertices[v].edges.some((e) => touches(e).length)) ?? spots[0])).not.toBe(INVALID_MOVE);
             expect(G.seen).toEqual(seen);
             continue;
           }
           const p = G.turn;
-          const cards = { ...G.players[p].hand! };
+          const before = { ...G.players[p].hand! };
           const e = legalSetupRoads(G).find((x) => touches(x).length) ?? legalSetupRoads(G)[0];
-          const due = [...new Set(touches(e))];
+          const found = touches(e);
           call('placeSetupRoad', p, e);
-          for (const h of due) expect(G.seen).toContain(h);
-          const ev = G.log.findLast((x) => x.ev?.k === 'reveal')?.ev;
-          if (due.length) expect(ev).toEqual({ k: 'reveal', hexes: due, cards: {} });
-          expect(G.players[p].hand).toEqual(cards);
-          revealed += due.length;
+          for (const h of found) expect(G.seen).toContain(h);
+          const due = from(G, found);
+          if (found.length) expect(G.log.findLast((x) => x.ev?.k === 'reveal')?.ev).toEqual({ k: 'reveal', hexes: found, cards: due });
+          for (const r of Object.keys(G.bank)) expect(G.players[p].hand![r]).toBe(before[r] + (due[r] ?? 0));
         }
-        expect(revealed).toBeGreaterThan(0);
-        expect(hidden(G).length).toBeGreaterThan(0);
+        expect(hidden(G).length).toBeLessThan(covered);
         checkInvariants(G);
       }
     });
 
-    it('if the coast is full, a first village may go inland and uncovers its tiles, without a bonus', () => {
+    it('if the outer rings are full, a first village may touch hidden tiles and uncovers them', () => {
       const { G, call } = newGame(2, 3, big, 'base', { hiddenMap: true });
       const g = graphOf(G.board);
       const open = legalSetupVillages(G);
       for (const v of open) if (!g.vertices[v].adj.some((a) => G.buildings[a])) G.buildings[v] = { owner: '1', kind: 'village' };
       const v = legalSetupVillages(G)[0];
-      expect(g.vertices[v].hexes.some((h) => !G.seen!.includes(h))).toBe(true);
-      expect(call('placeSetupVillage', G.turn, v)).not.toBe(INVALID_MOVE);
-      for (const h of g.vertices[v].hexes) expect(G.seen).toContain(h);
-      expect(count(G.players[G.turn].hand!)).toBe(0);
+      const found = g.vertices[v].hexes.filter((h) => !G.seen!.includes(h));
+      expect(found.length).toBeGreaterThan(0);
+      const p = G.turn;
+      expect(call('placeSetupVillage', p, v)).not.toBe(INVALID_MOVE);
+      for (const h of found) expect(G.seen).toContain(h);
+      expect(count(G.players[p].hand!)).toBe(count(from(G, found)));
     });
 
     it('the Bandit can\'t go where nobody has been', () => {
@@ -345,7 +356,7 @@ describe('ways to play', () => {
   });
 
   it('strong corners for a first village: most dots among the tiles in view, on legal spots', () => {
-    const { G } = newGame(3, 7, BUILTIN_MAPS[2], 'base', { hiddenMap: true });
+    const { G } = newGame(3, 7, BUILTIN_MAPS[mapFor(3, true)], 'base', { hiddenMap: true });
     const view = playerView(G, '1');
     const best = goodSpots(view);
     expect(best).toHaveLength(3);
@@ -370,13 +381,13 @@ describe('hints for new players', () => {
         texts.add(text!);
       }
     };
-    const { G, call, random } = newGame(4, 12, BUILTIN_MAPS[2], 'base', { hiddenMap: true });
+    const { G, call, random } = newGame(4, 12, BUILTIN_MAPS[mapFor(4, true)], 'base', { hiddenMap: true });
     while (G.step.startsWith('place')) {
       check(G);
       if (G.step === 'place-village') call('placeSetupVillage', G.turn, random.Shuffle(legalSetupVillages(G))[0]);
       else call('placeSetupRoad', G.turn, legalSetupRoads(G)[0]);
     }
-    playToEnd(12, 4, BUILTIN_MAPS[2], 'base', { hiddenMap: true, buildBetween: true }, false, check);
+    playToEnd(12, 4, BUILTIN_MAPS[mapFor(4, true)], 'base', { hiddenMap: true, buildBetween: true }, false, check);
     expect([...steps].sort()).toEqual(['build', 'main', 'place-road', 'place-village', 'robber', 'roll']);
     expect(texts.size).toBeGreaterThan(9);
   });

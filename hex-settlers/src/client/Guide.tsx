@@ -34,7 +34,7 @@ function pages(p: Pack, G?: GameState): { title: string; body: ReactNode }[] {
   const rules = p.rules;
   const extra = [
     G?.house.teams && 'You and your partner win together, on the points you have between you. You see each other\'s cards, trade as usual, and nothing you do can take cards from your partner.',
-    G?.house.hiddenMap && 'Everyone starts on the coast. Tiles with a question mark are hidden: the first road or building to reach one uncovers it for everyone. Its owner takes a card from that tile, except while placing the first villages and roads. The Bandit can\'t go to a hidden tile.'.replace('Bandit', p.robberName),
+    G?.house.hiddenMap && 'Tiles with a question mark are hidden, and first villages go on the two rings of tiles around them. The first road or building to reach a hidden tile uncovers it for everyone, and its owner takes a card from it. The Bandit can\'t go to a hidden tile.'.replace('Bandit', p.robberName),
     !!G?.house.rounds && `The game stops after ${G.house.rounds} rounds if nobody has reached ${G.vpTarget} points. Then the most points win, secret ones too. A tie is shared.`,
   ].filter((x) => typeof x === 'string');
   return [

@@ -34,7 +34,7 @@ export function Home() {
   const hints = useHints();
 
   const n = Number(players);
-  const mapIdx = picked ?? String(n > 4 ? mapFor(n) : 0); // bigger tables start on a bigger map
+  const mapIdx = picked ?? String(n > 4 || rules.hiddenMap ? mapFor(n, rules.hiddenMap) : 0); // bigger tables and hidden maps start on a bigger map
   const map = maps[Number(mapIdx)]?.m ?? BUILTIN_MAPS[0];
   const errors = validateMap(map, PACKS[packId]).errors;
   if (!errors.length) errors.push(...[roomError(map, n)].filter((e) => e !== undefined));
@@ -44,7 +44,7 @@ export function Home() {
   const changed = (Object.keys(standard) as (keyof HouseRules)[]).filter((k) => !WAYS.includes(k) && house[k] !== standard[k]).length;
   const rule = <K extends keyof HouseRules>(k: K) => (v: HouseRules[K]) => setRules((r) => ({ ...r, [k]: v }));
 
-  // what a hidden map would cover: everything inland but the Bandit's tile, if the map says where that is
+  // what a hidden map would cover: the middle but the Bandit's tile, if the map says where that is
   const barren = (t: string) => PACKS[packId].terrains.some((x) => x.id === t && !x.produces);
   const bandit = map.robber ?? map.hexes.find((h) => barren(h.terrain));
   const inland = useMemo(() => inlandHexes(map.hexes).filter((id) => !bandit || id !== hexId(bandit.q, bandit.r)), [map, packId]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -104,6 +104,7 @@ export function Home() {
                   items: maps.map((x, i) => ({ x, i })).filter(({ x }) => x.group === group).map(({ x, i }) => ({ value: String(i), label: x.m.name })),
                 })).filter((g) => g.items.length)} />
               {!errors.length && !isRoomy(map, n) && <Text size="sm" c="lamp" mt={-8}>Tight for {n} players. {BUILTIN_MAPS[mapFor(n)].name} gives everyone more room.</Text>}
+              {!errors.length && house.hiddenMap && inland.length < 3 && <Text size="sm" c="lamp" mt={-8}>Too small for a hidden map: {inland.length ? 'hardly anything' : 'nothing'} would be hidden. Try {BUILTIN_MAPS[mapFor(n, true)].name}.</Text>}
               <div>
                 <Text size="sm" fw={500} mb={4}>Players</Text>
                 <SegmentedControl fullWidth value={players} onChange={setPlayers} data={Array.from({ length: MAX_PLAYERS - 1 }, (_, i) => String(i + 2))} />
@@ -115,7 +116,7 @@ export function Home() {
                   data={[{ value: '0', label: 'When someone reaches the points' }, ...[8, 12, 16, 20].map((r) => ({ value: String(r), label: `After ${r} rounds at the latest` }))]}
                   description={house.rounds ? 'Then the most points win. Everyone gets the same number of turns.' : undefined} />
                 <Switch label="Hidden map" checked={house.hiddenMap} onChange={(e) => rule('hiddenMap')(e.currentTarget.checked)}
-                  description={inland.length ? 'Everyone starts on the coast. Reach a hidden tile with a road to uncover it and take a card from it.' : 'This map is all coast, so nothing would be hidden.'} />
+                  description="Only the two outer rings of tiles are open. Reach a hidden tile with a road to uncover it and take a card from it." />
                 <Switch label="Teams of two" checked={house.teams} disabled={!canTeam(n)} onChange={(e) => { rule('teams')(e.currentTarget.checked); setVp(null); }}
                   description={canTeam(n) ? "Partners add up their points and see each other's cards. Pick partners in the waiting room." : 'For 4, 6 or 8 players.'} />
               </fieldset>

@@ -2,7 +2,7 @@
 
 An online board game for 2–8 friends, each playing on their own device: a hex island, dice-driven resource production, roads, villages and towns, trading, and development cards. Built on [boardgame.io](https://boardgame.io) (MIT) with a React client. One small Node server runs the game and serves the web page.
 
-Includes a **map editor**, four built-in maps, and **content packs** for adding your own resources and cards. The tiles, cards and sounds are all made in code for this game, and any picture can be swapped for an image file.
+Includes a **map editor**, five built-in maps, and **content packs** for adding your own resources and cards. The tiles, cards and sounds are all made in code for this game, and any picture can be swapped for an image file.
 
 ## Run it locally
 
@@ -54,7 +54,7 @@ They can be combined, and are set when the game is created.
 | Way | What changes |
 |---|---|
 | Fixed rounds | The game ends after 8, 12, 16 or 20 rounds if nobody has reached the target. Everyone has had the same number of turns, and the most points win, secret ones included. A tie is shared. |
-| Hidden map | Tiles with land on every side are covered and shuffled, so even whoever drew the map doesn't know them. Everyone starts on the coast. The first road or building to reach a covered tile uncovers it for all, and its owner takes a card from it (not for the free first roads). The Bandit can't go to covered tiles. The server never sends them to anyone. |
+| Hidden map | Only the two outer rings of tiles are open, and first villages go there. The rest is covered and shuffled, so even whoever drew the map doesn't know it. The first road or building to reach a covered tile uncovers it for all, and its owner takes a card from it. This needs a big map: the picker moves to **Round Island** (37 hexes, 6 or 7 covered) for 2–6 players and **Grand Island** (9 or 10 covered) for 7–8, and warns if a map is too small. The Bandit can't go to covered tiles. The server never sends them to anyone. |
 | Teams of two | For 4, 6 or 8 players. Partners add up their points (15 to win instead of 10), see each other's cards, can't rob each other and sit opposite each other. They trade like anyone else. *Be partners* in the waiting room swaps partners. If someone is kicked, their buildings still count for their team. |
 
 ### House rules
