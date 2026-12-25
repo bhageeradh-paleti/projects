@@ -7,7 +7,7 @@ export const pack = (G: GameState) => packOf(G.packId);
 export const graph = (G: GameState) => graphOf(G.board);
 
 // ---------- house rules and table size ----------
-export const standardRules = (p: Pack): HouseRules => ({ discardLimit: p.rules.discardLimit, turnSeconds: 0, quietRounds: 0, sparingBandit: false, buildBetween: false });
+export const standardRules = (p: Pack): HouseRules => ({ discardLimit: p.rules.discardLimit, turnSeconds: 60, quietRounds: 0, sparingBandit: false, buildBetween: false });
 
 const whole = (min: number, max: number) => (v: unknown) => Number.isInteger(v) && (v as number) >= min && (v as number) <= max;
 const yesNo = (v: unknown) => typeof v === 'boolean';
@@ -18,12 +18,12 @@ const VALID: Record<keyof HouseRules, (v: unknown) => boolean> = {
 export const validRules = (rules: unknown): rules is Partial<HouseRules> =>
   !!rules && typeof rules === 'object' && Object.entries(rules).every(([k, v]) => Object.hasOwn(VALID, k) && VALID[k as keyof HouseRules](v));
 
-/** The house rules in words, leaving out the ones that are standard. */
+/** The house rules in words: any turn limit, and whatever else isn't standard. */
 export function houseLines(G: GameState): string[] {
   const h = G.house;
   const std = standardRules(pack(G));
   return [
-    h.turnSeconds !== std.turnSeconds && `Turns last ${h.turnSeconds} seconds at most`,
+    h.turnSeconds > 0 && `Turns last ${h.turnSeconds} seconds at most`,
     h.discardLimit !== std.discardLimit && (h.discardLimit >= 99 ? 'Nobody discards on a 7' : `On a 7 you discard half if you hold more than ${h.discardLimit} cards`),
     h.quietRounds !== std.quietRounds && `No 7s in the first ${h.quietRounds === 1 ? 'round' : `${h.quietRounds} rounds`}`,
     h.sparingBandit && `The ${pack(G).robberName} stays away from players with ${SPARED_VP} points or fewer`,

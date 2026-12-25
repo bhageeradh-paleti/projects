@@ -44,14 +44,16 @@ function stealRandom(G: GameState, from: PID, to: PID, n: number, random: Random
 }
 
 function checkWin(G: GameState) {
-  if (G.winner || !['roll', 'main', 'robber', 'discard'].includes(G.step)) return;
-  if (totalVP(G, G.turn) >= G.vpTarget) {
-    G.winner = G.turn;
-    G.step = 'over';
-    G.trade = null;
-    G.deadline = null;
-    log(G, G.turn, `wins with ${totalVP(G, G.turn)} points!`, { k: 'win' });
-  }
+  if (G.winner || !['roll', 'main', 'robber', 'discard', 'build'].includes(G.step)) return;
+  // whoever is playing comes first, if their move takes two players there at once
+  const winner = [G.turn, ...G.order].find((p) => totalVP(G, p) >= G.vpTarget);
+  if (!winner) return;
+  G.winner = winner;
+  G.turn = winner; // the screens show whose turn it is as the winner
+  G.step = 'over';
+  G.trade = null;
+  G.deadline = null;
+  log(G, winner, `wins with ${totalVP(G, winner)} points!`, { k: 'win' });
 }
 
 /** Gives whoever must act now a fresh clock, if turns are timed. Setup never is. */
@@ -192,7 +194,6 @@ function doEndTurn(G: GameState) {
   G.turnNo++;
   G.step = 'roll';
   startClock(G);
-  checkWin(G); // points gained since their last turn count now
 }
 
 /** After building something: a win, or the end of building between turns once nothing more can be built. */

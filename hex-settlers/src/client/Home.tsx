@@ -98,7 +98,7 @@ export function Home() {
                 <Stack gap="sm" mt="xs">
                   <Select label="Time per turn" allowDeselect={false} value={String(house.turnSeconds)} onChange={(v) => rule('turnSeconds')(Number(v))}
                     description="When it runs out the turn ends, so nobody waits forever."
-                    data={[{ value: '0', label: 'No limit' }, { value: '60', label: '1 minute' }, { value: '90', label: '1½ minutes' }, { value: '120', label: '2 minutes' }, { value: '180', label: '3 minutes' }]} />
+                    data={[{ value: '0', label: 'No limit' }, { value: '60', label: '1 minute (standard)' }, { value: '90', label: '1½ minutes' }, { value: '120', label: '2 minutes' }, { value: '180', label: '3 minutes' }]} />
                   <Select label="When a 7 is rolled, discard half if you hold more than" allowDeselect={false} value={String(house.discardLimit)} onChange={(v) => rule('discardLimit')(Number(v))}
                     data={[...new Set([standard.discardLimit, 7, 9, 12])].sort((a, b) => a - b).map((v) => ({ value: String(v), label: `${v} cards${v === standard.discardLimit ? ' (standard)' : ''}` })).concat({ value: '99', label: 'Never discard' })} />
                   <Select label="Quiet start" allowDeselect={false} value={String(house.quietRounds)} onChange={(v) => rule('quietRounds')(Number(v))}

@@ -486,8 +486,9 @@ describe('house rules', () => {
   const rich = (G: GameState, p: PID) => { for (const r of Object.keys(G.bank)) { G.bank[r] -= 4; G.players[p].hand![r] += 4; } };
 
   it('are the standard ones unless chosen, and list only what differs', () => {
-    expect(newGame(3).G.house).toEqual({ discardLimit: 7, turnSeconds: 0, quietRounds: 0, sparingBandit: false, buildBetween: false });
-    expect(houseLines(newGame(3).G)).toEqual([]);
+    expect(newGame(3).G.house).toEqual({ discardLimit: 7, turnSeconds: 60, quietRounds: 0, sparingBandit: false, buildBetween: false });
+    expect(houseLines(newGame(3).G)).toEqual(['Turns last 60 seconds at most']); // always said, as it can catch people out
+    expect(houseLines(newGame(3, 1, classic, 'base', { turnSeconds: 0 }).G)).toEqual([]);
     expect(houseLines(newGame(3, 1, classic, 'base', { discardLimit: 99, turnSeconds: 90, quietRounds: 2, sparingBandit: true, buildBetween: true }).G)).toHaveLength(5);
   });
 
@@ -591,9 +592,9 @@ describe('house rules', () => {
     expect(call('askToBuild', G.order[1], true)).toBe(INVALID_MOVE);
   });
 
-  it('reaching the target while building between turns wins at the start of your own turn', () => {
+  it('reaching the target while building between turns wins right away', () => {
     const { G, call, random } = ready(3, 5, { buildBetween: true });
-    const [a, b, c] = G.order;
+    const [a, , c] = G.order;
     dice(random, 1, 1);
     call('roll', a);
     rich(G, c);
@@ -602,14 +603,26 @@ describe('house rules', () => {
     call('endTurn', a);
     expect([G.step, G.turn]).toEqual(['build', c]);
     expect(call('buildTown', c, legalTowns(G, c)[0])).not.toBe(INVALID_MOVE);
-    expect(totalVP(G, c)).toBeGreaterThanOrEqual(3);
-    expect(G.winner).toBeNull();
-    if (G.step === 'build') call('endTurn', c);
-    expect(G.turn).toBe(b);
-    call('roll', b);
-    G.step = 'main';
-    call('endTurn', b);
-    expect(G.winner).toBe(c);
+    expect([G.winner, G.step, G.deadline]).toEqual([c, 'over', null]);
+  });
+
+  it('wins right away on someone else\'s turn, when their village passes on the Great Road', () => {
+    const { G, call } = ready(3, 5, {});
+    const [a, b, c] = G.order;
+    const g = graphOf(G.board);
+    const around = (hex: string) => g.hexCorners[hex].slice(0, 5).map((v, i) => edgeKey(v, g.hexCorners[hex][i + 1]));
+    const cut = g.hexCorners['0,0'][2];
+    const spur = g.vertices[cut].edges.find((e) => !around('0,0').includes(e))!;
+    G.buildings = {};
+    G.roads = { ...Object.fromEntries(around('0,0').map((e) => [e, a])), ...Object.fromEntries(around('2,0').map((e) => [e, b])), [spur]: c };
+    G.longestRoad = { holder: a, length: 5 };
+    Object.assign(G, { step: 'main', turn: c, vpTarget: 2 });
+    rich(G, c);
+    expect(call('buildVillage', c, cut)).not.toBe(INVALID_MOVE);
+    expect(G.longestRoad.holder).toBe(b);
+    expect([G.winner, G.step]).toEqual([b, 'over']);
+    expect(G.log.at(-1)).toMatchObject({ pid: b, ev: { k: 'win' } });
+    expect(G.turn).toBe(b); // the screens show the winner, not whoever was building
   });
 
   it('turn limit: only the clock can end someone else\'s turn', () => {
@@ -645,7 +658,9 @@ describe('house rules', () => {
       expect([G.turn, G.step, G.deadline]).toEqual([b, 'robber', t + 60_000]);
       // still away: the bandit moves by itself and the turn ends
       t += 60_000;
+      const bandit = G.robber;
       call('timeUp', a);
+      expect(G.robber).not.toBe(bandit);
       expect([G.turn, G.step]).toEqual([c, 'roll']);
     } finally { now.mockRestore(); }
   });

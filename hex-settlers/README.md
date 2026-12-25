@@ -32,7 +32,7 @@ Things to know about the free tier:
 - **Rejoin link** (under *Invite & rejoin links*): opens your seat on another device or after clearing your browser. Keep it private.
 - If a player drops out for more than 60 seconds, the creator gets an **Auto-play** button. It skips that player's turn and handles their discards and bandit moves at random until they return.
 
-Rules: snake-order setup, production on dice rolls (with the bank-shortage rule), discarding half on a 7 if you hold more than 7 cards (or the limit you choose), the Bandit, 4:1 bank trades, 3:1 and 2:1 harbors, player trades with counter-offers, development cards (one per turn, not on the turn you bought it), Great Road (5+) and Bandit Chief (3+ Bandit cards) worth 2 points each. You can only win on your own turn.
+Rules: snake-order setup, production on dice rolls (with the bank-shortage rule), discarding half on a 7 if you hold more than 7 cards (or the limit you choose), the Bandit, 4:1 bank trades, 3:1 and 2:1 harbors, player trades with counter-offers, development cards (one per turn, not on the turn you bought it), Great Road (5+) and Bandit Chief (3+ Bandit cards) worth 2 points each. You win the moment you reach the target, even on someone else's turn.
 
 ### 5 to 8 players
 
@@ -44,7 +44,7 @@ Rules: snake-order setup, production on dice rolls (with the bank-shortage rule)
 
 | Rule | Standard | What it does |
 |---|---|---|
-| Time per turn | no limit | When time runs out, the server ends the turn. A 7 gives the players who discard, and then the roller, a fresh clock. Building between turns gets 30 seconds. Setup is never timed. |
+| Time per turn | 1 minute | When time runs out, the server ends the turn. On a 7, the players who discard and then the roller each get a fresh clock; if that runs out too, the discards and the Bandit's move are random. Building between turns gets 30 seconds. Setup is never timed. |
 | Discard limit | 7 | The hand size above which a 7 costs you half |
 | Quiet start | off | 7s are rolled again in the first 1–3 rounds |
 | The Bandit spares beginners | off | It can't go next to players with 2 points or fewer. If every hex is next to one, it can go anywhere but can't steal from them. |
