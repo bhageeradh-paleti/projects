@@ -128,10 +128,22 @@ export type GameEvent =
   | { k: 'play'; card: string }
   | { k: 'trade'; with?: PID; give: Bundle; get: Bundle }
   | { k: 'award'; award: 'road' | 'army' }
+  | { k: 'note' } // about the player's seat: skipped, out of time, kicked, host now
   | { k: 'win' };
 
 /** n counts up by 1 per line and never restarts; old lines are dropped, so spot new ones by n, not by the log's length. */
 export interface LogEntry { n: number; pid?: PID; text: string; ev?: GameEvent }
+
+/** What one player did, for the end of the game. */
+export interface PlayerStats {
+  got: number; // cards from rolls
+  due: number; // cards the odds would have given them
+  robbed: number; // cards other players took
+  discarded: number;
+  trades: number;
+  ms: number; // time spent on their turns
+}
+export interface Stats { dice: number[]; players: Record<PID, PlayerStats> } // dice[7] is how often a 7 came up
 
 export interface GameState {
   packId: string;
@@ -139,7 +151,9 @@ export interface GameState {
   house: HouseRules;
   board: Board;
   robber: string; // hex id
-  order: PID[]; // seated players in turn order
+  host: PID; // may start the game, skip and kick
+  order: PID[]; // seated players in turn order; a kicked player leaves it but keeps their pieces
+  out: PID[]; // kicked players
   players: Record<PID, PlayerState>;
   bank: Bundle;
   devDeck: string[]; // emptied (length kept in devDeckCount) in player views
@@ -158,6 +172,8 @@ export interface GameState {
   resumeStep: 'roll' | 'main';
   builders: PID[]; // who asked to build after this turn
   buildAfter: PID | null; // whose turn the building follows, during 'build'
+  skipping: PID | null; // whose turn finishes by itself once the others have discarded
+  since: number; // when whoever must act now was up (server clock, ms)
   deadline: number | null; // when time runs out (server clock, ms)
   now?: number; // the server's clock when this view was sent
   longestRoad: { holder: PID | null; length: number };
@@ -165,6 +181,7 @@ export interface GameState {
   trade: Trade | null;
   tradeSeq: number;
   log: LogEntry[];
+  stats: Stats | null; // null in player views until the game is over
   winner: PID | null;
 }
 

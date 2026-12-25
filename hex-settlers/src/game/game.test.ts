@@ -50,10 +50,13 @@ function checkInvariants(G: GameState) {
   const p = pack(G);
   for (const r of p.resources) {
     const inHands = G.order.reduce((s, pid) => s + (G.players[pid].hand![r.id] ?? 0), 0);
-    expect(G.bank[r.id] + inHands).toBe(scaled(p.rules.bankPerResource, G.order.length));
+    expect(G.bank[r.id] + inHands).toBe(scaled(p.rules.bankPerResource, Object.keys(G.players).length)); // also after someone is kicked
     expect(G.bank[r.id]).toBeGreaterThanOrEqual(0);
     for (const pid of G.order) expect(G.players[pid].hand![r.id] ?? 0).toBeGreaterThanOrEqual(0);
   }
+  const cards = G.devDeck.length + Object.values(G.players).reduce((s, x) => s + x.dev!.length, 0);
+  expect(G.devDeckCount).toBe(G.devDeck.length);
+  expect(cards).toBeLessThanOrEqual(p.devCards.reduce((s, c) => s + scaled(c.count, Object.keys(G.players).length), 0));
   for (const pid of G.order) {
     expect(Object.values(G.roads).filter((o) => o === pid).length).toBeLessThanOrEqual(p.pieces.road.limit);
     for (const k of ['village', 'town'] as const)
@@ -75,7 +78,7 @@ function setupAll(G: GameState, call: ReturnType<typeof newGame>['call'], random
 }
 
 /** A simple bot: only ever picks options the rules module says are legal, so any INVALID_MOVE is a bug. */
-function playToEnd(seed: number, n: number, map: MapDef, packId: string, rules: Partial<HouseRules> = {}) {
+function playToEnd(seed: number, n: number, map: MapDef, packId: string, rules: Partial<HouseRules> = {}, hostActs = false) {
   const { G, call, random } = newGame(n, seed, map, packId, rules);
   const ok = (r: unknown) => expect(r).not.toBe(INVALID_MOVE);
   const pk = PACKS[packId];
@@ -84,6 +87,13 @@ function playToEnd(seed: number, n: number, map: MapDef, packId: string, rules: 
   let moveCount = 0;
   while (!G.winner && moveCount++ < 30000) {
     checkInvariants(G);
+    expect(G.order).toContain(G.turn);
+    if (hostActs && random.Number() < 0.02) {
+      const others = G.order.filter((p) => p !== G.host);
+      const busy = others.filter((p) => p !== G.skipping && (p === G.turn || G.pendingDiscard[p]));
+      if (busy.length) { ok(call('skip', G.host, pickR(busy))); continue; }
+      if (G.order.length > 2 && random.Number() < 0.2) { ok(call('kick', G.host, pickR(others))); continue; }
+    }
     if (G.step === 'discard') {
       for (const [pid, k] of Object.entries(G.pendingDiscard)) {
         const b: Record<string, number> = {};
@@ -405,13 +415,12 @@ describe('rules', () => {
     expect(harborRatios(G, a).wool).toBe(2);
   });
 
-  it('creator can auto-play an absent player through setup and turns', () => {
+  it('the host can skip an absent player through setup', () => {
     const { G, call } = newGame(3, 11);
-    expect(call('autoplay', '1', '2')).toBe(INVALID_MOVE);
     let guard = 0;
     while (G.step !== 'roll' && guard++ < 50) {
       if (G.turn === '0') call('placeSetupVillage', '0', legalSetupVillages(G)[0]), call('placeSetupRoad', '0', legalSetupRoads(G)[0]);
-      else expect(call('autoplay', '0', G.turn)).not.toBe(INVALID_MOVE);
+      else expect(call('skip', '0', G.turn)).not.toBe(INVALID_MOVE);
     }
     expect(G.step).toBe('roll');
     expect(Object.keys(G.buildings)).toHaveLength(6);
@@ -666,6 +675,295 @@ describe('house rules', () => {
   });
 });
 
+describe('skip and kick', () => {
+  const dice = (random: Random, ...rolls: number[]) => { let i = 0; random.D6 = () => rolls[Math.min(i++, rolls.length - 1)]; };
+  const ready = (n: number, rules: Partial<HouseRules> = {}, seed = 5) => {
+    const g = newGame(n, seed, classic, 'base', rules);
+    setupAll(g.G, g.call, g.random);
+    return g;
+  };
+  const cards = (G: GameState, p: PID, n: number) => { for (const r of Object.keys(G.bank)) { G.bank[r] += (G.players[p].hand![r] ?? 0) - n; G.players[p].hand![r] = n; } };
+  /** Turn order with the host (seat 0) first. */
+  const hostFirst = (G: GameState) => { const i = G.order.indexOf('0'); G.order = [...G.order.slice(i), ...G.order.slice(0, i)]; G.turn = G.order[0]; return G.order; };
+
+  it('skip rolls, pays everyone and ends the turn', () => {
+    const { G, call, random } = ready(3);
+    const [h, a, b] = hostFirst(G);
+    G.turn = a;
+    dice(random, 2, 3);
+    expect(call('skip', b, a)).toBe(INVALID_MOVE); // only the host
+    expect(call('skip', h, b)).toBe(INVALID_MOVE); // nothing to skip
+    expect(call('skip', h, '7')).toBe(INVALID_MOVE);
+    expect(call('skip', h, a)).not.toBe(INVALID_MOVE);
+    expect(G.dice).toEqual([2, 3]);
+    expect([G.turn, G.step]).toEqual([b, 'roll']);
+    expect(G.log.some((e) => e.pid === a && /skipped/.test(e.text))).toBe(true);
+  });
+
+  it('skip after the roll just ends the turn', () => {
+    const { G, call, random } = ready(3);
+    const [h, a, b] = hostFirst(G);
+    G.turn = a;
+    dice(random, 2, 3);
+    call('roll', a);
+    const before = structuredClone(G.players);
+    call('skip', h, a);
+    expect([G.turn, G.step]).toEqual([b, 'roll']);
+    expect(G.players).toEqual(before);
+  });
+
+  it('skip on a 7: the others choose their discards, then the turn finishes by itself', () => {
+    const { G, call, random } = ready(3);
+    const [h, a, b] = hostFirst(G);
+    G.turn = a;
+    cards(G, a, 2); cards(G, b, 2); cards(G, h, 0); // 10 each for a and b
+    dice(random, 3, 4);
+    const bandit = G.robber;
+    call('skip', h, a);
+    expect([G.step, G.turn]).toEqual(['discard', a]);
+    expect(count(G.players[a].hand)).toBe(5); // the skipped player's go at once
+    expect(G.pendingDiscard).toEqual({ [b]: 5 });
+    expect(call('discard', b, { timber: 2, clay: 2, wool: 1 })).not.toBe(INVALID_MOVE);
+    expect(G.robber).not.toBe(bandit);
+    expect([G.turn, G.step]).toEqual([b, 'roll']);
+  });
+
+  it('skip while the others are still discarding finishes the turn afterwards', () => {
+    const { G, call, random } = ready(3);
+    const [h, a, b] = hostFirst(G);
+    G.turn = a;
+    cards(G, a, 0); cards(G, b, 2); cards(G, h, 0);
+    dice(random, 3, 4);
+    call('roll', a);
+    expect(G.step).toBe('discard');
+    expect(call('skip', h, a)).not.toBe(INVALID_MOVE);
+    expect(call('skip', h, a)).toBe(INVALID_MOVE); // already on its way
+    call('discard', b, { timber: 2, clay: 2, wool: 1 });
+    expect([G.turn, G.step, G.skipping]).toEqual([b, 'roll', null]);
+  });
+
+  it('skip also settles a discard owed on someone else\'s turn', () => {
+    const { G, call, random } = ready(3);
+    const [h, a, b] = hostFirst(G);
+    cards(G, a, 2); cards(G, b, 0); cards(G, h, 0);
+    dice(random, 3, 4);
+    call('roll', h);
+    expect(G.pendingDiscard).toEqual({ [a]: 5 });
+    call('skip', h, a);
+    expect([G.step, G.turn]).toEqual(['robber', h]); // the host still moves the Bandit
+    expect(count(G.players[a].hand)).toBe(5);
+  });
+
+  it('kick: cards go back, pieces stay but pay nobody, and the next player is up', () => {
+    const { G, call, random } = ready(3);
+    const [h, a, b] = hostFirst(G);
+    G.turn = a;
+    cards(G, a, 2);
+    const card = G.devDeck.pop()!;
+    G.devDeckCount--;
+    G.players[a].dev!.push({ id: card, boughtTurn: -1 });
+    G.players[a].hiddenVP = 1;
+    const deck = G.devDeck.length;
+    const pieces = structuredClone([G.roads, G.buildings]);
+    expect(call('kick', a, b)).toBe(INVALID_MOVE);
+    expect(call('kick', h, h)).toBe(INVALID_MOVE);
+    expect(call('kick', h, a)).not.toBe(INVALID_MOVE);
+    expect([G.order, G.turn, G.step, G.out]).toEqual([[h, b], b, 'roll', [a]]);
+    expect([G.roads, G.buildings]).toEqual(pieces);
+    expect([count(G.players[a].hand), G.players[a].dev, G.players[a].hiddenVP]).toEqual([0, [], 0]);
+    expect([G.devDeck.length, G.devDeckCount]).toEqual([deck + 1, deck + 1]);
+    checkInvariants(G);
+    // their villages collect nothing, and they can't act or come back
+    const n = G.board.hexes.find((x) => x.number && x.id !== G.robber && graphOf(G.board).hexCorners[x.id].some((v) => G.buildings[v]?.owner === a))!.number!;
+    dice(random, Math.min(6, n - 1), n - Math.min(6, n - 1));
+    call('roll', b);
+    expect(count(G.players[a].hand)).toBe(0);
+    for (const m of ['roll', 'endTurn', 'takeHost'] as const) expect(call(m, a)).toBe(INVALID_MOVE);
+    expect(call('kick', h, a)).toBe(INVALID_MOVE);
+  });
+
+  it('kick hands on both awards, which can win the game', () => {
+    const { G, call } = ready(3);
+    const [h, a, b] = hostFirst(G);
+    G.players[a].knights = 4; G.players[b].knights = 3;
+    G.largestArmy = { holder: a, size: 4 };
+    G.vpTarget = 4;
+    call('kick', h, a);
+    expect(G.largestArmy).toEqual({ holder: b, size: 3 });
+    expect([G.winner, G.step]).toEqual([b, 'over']);
+  });
+
+  it('kick with a tie for the army: nobody holds it until someone plays another', () => {
+    const { G, call } = ready(4);
+    const [h, a, b, c] = hostFirst(G);
+    G.players[a].knights = 5; G.players[b].knights = 3; G.players[c].knights = 3;
+    G.largestArmy = { holder: a, size: 5 };
+    call('kick', h, a);
+    expect(G.largestArmy.holder).toBeNull();
+    Object.assign(G, { step: 'main', turn: c });
+    G.players[c].dev!.push({ id: 'bandit', boughtTurn: -1 });
+    G.devPlayed = false;
+    call('playDev', c, 'bandit');
+    expect(G.largestArmy).toEqual({ holder: c, size: 4 });
+  });
+
+  it('kick while discards are owed', () => {
+    for (const roller of [0, 1]) {
+      const { G, call, random } = ready(3);
+      const [h, a, b] = hostFirst(G);
+      G.turn = [h, a][roller];
+      cards(G, a, 2); cards(G, b, 0); cards(G, h, 0);
+      dice(random, 3, 4);
+      call('roll', G.turn);
+      expect(G.step).toBe('discard');
+      call('kick', h, a);
+      expect(G.pendingDiscard).toEqual({});
+      expect([G.turn, G.step]).toEqual(roller ? [b, 'roll'] : [h, 'robber']);
+    }
+  });
+
+  it('kick between turns: the queue goes on from where it was', () => {
+    const { G, call, random } = ready(4, { buildBetween: true });
+    const [h, a, b, c] = hostFirst(G);
+    G.turn = a;
+    dice(random, 1, 1);
+    call('roll', a);
+    cards(G, b, 2); cards(G, c, 2);
+    for (const p of [b, c]) call('askToBuild', p, true);
+    call('endTurn', a);
+    expect([G.step, G.turn]).toEqual(['build', b]);
+    call('kick', h, a); // the player whose turn it follows
+    expect([G.step, G.turn]).toEqual(['build', b]);
+    call('kick', h, b); // the player who is building
+    expect([G.step, G.turn]).toEqual(['build', c]);
+    call('endTurn', c);
+    expect([G.step, G.turn]).toEqual(['roll', c]); // a's turn is over, and c comes after b
+  });
+
+  it('kick during setup: everyone else still places two of each', () => {
+    for (let before = 0; before < 16; before++) {
+      for (const victim of [1, 2, 3]) {
+        const { G, call, random } = newGame(4, 9 + victim);
+        for (let i = 0; i < before; i++) {
+          if (G.step === 'place-village') call('placeSetupVillage', G.turn, legalSetupVillages(G)[0]);
+          else call('placeSetupRoad', G.turn, legalSetupRoads(G)[0]);
+        }
+        const out = String(victim);
+        expect(call('kick', '0', out)).not.toBe(INVALID_MOVE);
+        setupAll(G, call, random);
+        expect([G.step, G.turn]).toEqual(['roll', G.order[0]]);
+        for (const p of G.order) {
+          expect(Object.values(G.buildings).filter((x) => x.owner === p)).toHaveLength(2);
+          expect(Object.values(G.roads).filter((x) => x === p)).toHaveLength(2);
+        }
+      }
+    }
+  });
+
+  it('the last player left wins', () => {
+    const { G, call } = ready(2);
+    call('kick', '0', '1');
+    expect([G.winner, G.step, G.deadline]).toEqual(['0', 'over', null]);
+  });
+
+  it('in the waiting room a player can be removed and put back', () => {
+    const random = seeded(1);
+    const G = createState({ packId: 'base', map: classic }, random);
+    const call = (name: keyof typeof moves, pid: PID, ...args: unknown[]) =>
+      (moves[name] as (...a: unknown[]) => unknown)({ G, ctx: { playOrder: ['0', '1', '2'] }, playerID: pid, random }, ...args);
+    expect(call('kick', '1', '2')).toBe(INVALID_MOVE);
+    call('kick', '0', '1');
+    expect(G.out).toEqual(['1']);
+    expect(call('takeHost', '1')).toBe(INVALID_MOVE);
+    expect(call('start', '0', ['0', '1', '2'])).toBe(INVALID_MOVE);
+    call('kick', '0', '1');
+    expect(G.out).toEqual([]);
+    call('kick', '0', '2');
+    expect(call('start', '0', ['0', '1'])).not.toBe(INVALID_MOVE);
+  });
+
+  it('another player can take over as host, in the waiting room or the game', () => {
+    const random = seeded(1);
+    const G = createState({ packId: 'base', map: classic }, random);
+    const call = (name: keyof typeof moves, pid: PID, ...args: unknown[]) =>
+      (moves[name] as (...a: unknown[]) => unknown)({ G, ctx: { playOrder: ['0', '1', '2'] }, playerID: pid, random }, ...args);
+    expect(call('takeHost', '9')).toBe(INVALID_MOVE);
+    call('takeHost', '1');
+    expect(G.host).toBe('1');
+    expect(call('start', '0', ['0', '1', '2'])).toBe(INVALID_MOVE);
+    expect(call('start', '1', ['1', '2'])).not.toBe(INVALID_MOVE); // the old host needn't be there
+    expect(call('takeHost', '0')).toBe(INVALID_MOVE); // not in this game
+    call('takeHost', '2');
+    expect(G.host).toBe('2');
+    expect(call('kick', '2', '1')).not.toBe(INVALID_MOVE);
+    expect(G.winner).toBe('2');
+  });
+});
+
+describe('end-of-game stats', () => {
+  it('count rolls, cards, trades and time, and stay hidden until the game is over', () => {
+    const now = vi.spyOn(Date, 'now');
+    try {
+      let t = 5_000_000;
+      now.mockImplementation(() => t);
+      const { G, call, random } = newGame(2, 5, classic, 'base', { turnSeconds: 0 });
+      setupAll(G, call, random);
+      const [a, b] = G.order;
+      const rolls = [[3, 2], [3, 4]];
+      random.D6 = () => { const r = rolls[0]; const d = r.shift()!; if (!r.length) rolls.shift(); return d; };
+      const held = () => Object.fromEntries(G.order.map((p) => [p, count(G.players[p].hand)]));
+      const before = held();
+      t += 7_000;
+      call('roll', a);
+      const s = G.stats!.players;
+      for (const p of [a, b]) expect(s[p].got).toBe(held()[p] - before[p]);
+      expect(s[a].due).toBeGreaterThan(0);
+      Object.assign(G.players[a].hand!, { ore: 4 }); G.bank.ore = 15 - (G.players[b].hand!.ore ?? 0);
+      call('bankTrade', a, 'ore', 'wool');
+      expect(s[a].trades).toBe(1);
+      G.players[b].hand!.grain = 1;
+      call('offerTrade', a, { wool: 1 }, { grain: 1 });
+      call('respondTrade', b, G.trade!.id, { type: 'accept' });
+      call('confirmTrade', a, G.trade!.id, b);
+      expect([s[a].trades, s[b].trades]).toEqual([2, 1]);
+      call('endTurn', a);
+      expect([s[a].ms, s[b].ms]).toEqual([7_000, 0]);
+      // a 7: b thinks 1 s, a takes 30 s to discard (nobody's fault), then b robs a
+      Object.assign(G.players[a].hand!, { timber: 8, clay: 0, wool: 0, grain: 0, ore: 0 });
+      Object.assign(G.players[b].hand!, { timber: 0, clay: 0, wool: 0, grain: 0, ore: 0 });
+      t += 1_000;
+      call('roll', b);
+      t += 30_000;
+      call('discard', a, { timber: 4 });
+      expect(s[a].discarded).toBe(4);
+      G.players[a].hand!.timber = 1;
+      const hex = robberHexes(G).find((h) => robberVictims(G, h, b).includes(a))!;
+      call('moveRobber', b, hex, a);
+      expect(s[a].robbed).toBe(1);
+      t += 2_000;
+      expect(playerView(G, a).stats).toBeNull();
+      G.vpTarget = 2;
+      G.players[b].hand!.timber = 1; G.players[b].hand!.clay = 1;
+      expect(call('buildRoad', b, legalRoads(G, b)[0])).not.toBe(INVALID_MOVE);
+      expect(G.winner).toBe(b);
+      expect(s[b].ms).toBe(3_000);
+      expect(playerView(G, a).stats!.dice).toEqual(Array.from({ length: 13 }, (_, i) => (i === 5 || i === 7 ? 1 : 0)));
+    } finally { now.mockRestore(); }
+  });
+
+  it('the odds even out: over many games people collect what they were due', () => {
+    let got = 0; let due = 0;
+    for (let seed = 1; seed <= 20; seed++) {
+      const G = playToEnd(seed, 3, classic, 'base');
+      for (const p of G.order) { got += G.stats!.players[p].got; due += G.stats!.players[p].due; }
+      const rolls = G.stats!.dice.reduce((x, y) => x + y);
+      expect([G.turnNo, G.turnNo - 1]).toContain(rolls); // a card can win it before the roll
+    }
+    expect(got / due).toBeGreaterThan(0.85);
+    expect(got / due).toBeLessThan(1.1);
+  });
+});
+
 describe('full games (random bots)', () => {
   const cases: [number, number, number, string][] = [];
   for (let seed = 1; seed <= 12; seed++) cases.push([seed, 2 + (seed % 3), seed % 3, seed % 4 === 0 ? 'frontier' : 'base']);
@@ -683,6 +981,10 @@ describe('full games with 5 to 8 players and house rules (random bots)', () => {
     const G = playToEnd(100 + n, n, BUILTIN_MAPS[mapFor(n)], packId, rules);
     expect(G.winner).not.toBeNull();
     if (G.house.buildBetween) expect(G.turnNo).toBeGreaterThan(n);
+  });
+  it.each(Array.from({ length: 24 }, (_, i) => [i + 1, 2 + (i % 7)]))('seed %i, %i players, with a host who skips and kicks at random', (seed, n) => {
+    const G = playToEnd(500 + seed, n, BUILTIN_MAPS[mapFor(n)], seed % 3 ? 'base' : 'frontier', seed % 2 ? all : {}, true);
+    expect(G.order).toContain(G.winner);
   });
 });
 

@@ -28,9 +28,13 @@ Things to know about the free tier:
 ## Playing
 
 - **Create game**: pick a pack, a map, the number of players, the points needed to win and any house rules. You get a link to share.
-- Friends open the link, type a name and take a seat. The creator starts the game, either when everyone has joined or early with 2+ players.
+- Friends open the link, type a name and take a seat. The host (whoever created the game) starts it, either when everyone has joined or early with 2+ players.
 - **Rejoin link** (under *Invite & rejoin links*): opens your seat on another device or after clearing your browser. Keep it private.
-- If a player drops out for more than 60 seconds, the creator gets an **Auto-play** button. It skips that player's turn and handles their discards and bandit moves at random until they return.
+- The host has a menu (three dots) on every player's card:
+  - **Skip turn** rolls the dice, pays everyone and ends the turn. On a 7 the others choose their discards; the skipped player's discards and the Bandit's move are random. It covers one turn, or one owed discard. It also appears on the card itself when that player is offline.
+  - **Kick** removes a player for good. Their cards go back to the bank and the deck, and their pieces stay on the board but collect nothing. If one player is left, they win. In the waiting room, a removed player can be put back.
+- If the host is offline for 60 seconds, the next player can take over.
+- When someone wins, everyone sees the results: cards collected, robbed, discarded and traded, and how the dice fell against the odds. **Rematch** opens a new game with the same seats, map, target and rules, and the others can join it from the same screen.
 
 Rules: snake-order setup, production on dice rolls (with the bank-shortage rule), discarding half on a 7 if you hold more than 7 cards (or the limit you choose), the Bandit, 4:1 bank trades, 3:1 and 2:1 harbors, player trades with counter-offers, development cards (one per turn, not on the turn you bought it), Great Road (5+) and Bandit Chief (3+ Bandit cards) worth 2 points each. You win the moment you reach the target, even on someone else's turn.
 
