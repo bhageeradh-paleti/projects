@@ -54,7 +54,7 @@ They can be combined, and are set when the game is created.
 | Way | What changes |
 |---|---|
 | Fixed rounds | The game ends after 8, 12, 16 or 20 rounds if nobody has reached the target. Everyone has had the same number of turns, and the most points win, secret ones included. A tie is shared. |
-| Hidden map | Tiles with land on every side are covered and shuffled, so even whoever drew the map doesn't know them. Everyone starts on the coast. Whoever first builds next to a covered tile uncovers it for all and takes a card from it. The Bandit can't go to covered tiles. The server never sends them to anyone. |
+| Hidden map | Tiles with land on every side are covered and shuffled, so even whoever drew the map doesn't know them. Everyone starts on the coast. The first road or building to reach a covered tile uncovers it for all, and its owner takes a card from it (not for the free first roads). The Bandit can't go to covered tiles. The server never sends them to anyone. |
 | Teams of two | For 4, 6 or 8 players. Partners add up their points (15 to win instead of 10), see each other's cards, can't rob each other and sit opposite each other. They trade like anyone else. *Be partners* in the waiting room swaps partners. If someone is kicked, their buildings still count for their team. |
 
 ### House rules

@@ -1,5 +1,6 @@
 // Pure queries over game state. Used by the server to validate moves and by the UI to highlight options.
 import { graphOf } from './hex';
+import { inlandHexes } from './maps';
 import { packOf } from './packs';
 import type { Bundle, GameState, HouseRules, Pack, PID, PieceRole } from './types';
 
@@ -29,7 +30,7 @@ export function houseLines(G: GameState): string[] {
   const std = standardRules(pack(G));
   return [
     h.rounds > 0 && `The game ends after ${h.rounds} rounds at the latest. Then the most points win`,
-    h.hiddenMap && 'Everyone starts on the coast, and inland tiles are hidden until someone builds next to them. Whoever uncovers one takes a card from it',
+    h.hiddenMap && 'Everyone starts on the coast, and inland tiles are hidden until a road or building reaches them. After the first villages and roads, whoever uncovers one takes a card from it',
     h.teams && "Teams of two: partners add up their points, see each other's cards and can't rob each other",
     h.turnSeconds > 0 && `Turns last ${h.turnSeconds} seconds at most`,
     h.discardLimit !== std.discardLimit && (h.discardLimit >= 99 ? 'Nobody discards on a 7' : `On a 7 you discard half if you hold more than ${h.discardLimit} cards`),
@@ -93,7 +94,8 @@ const freeByDistance = (G: GameState, v: string) => !G.buildings[v] && graph(G).
 /** With a hidden map everyone starts on the coast, as long as there is room. */
 export function legalSetupVillages(G: GameState): string[] {
   const free = Object.keys(graph(G).vertices).filter((v) => freeByDistance(G, v));
-  const coast = G.seen ? free.filter((v) => graph(G).vertices[v].hexes.every((h) => G.seen!.includes(h))) : [];
+  const inland = G.seen ? inlandHexes(G.board.hexes) : [];
+  const coast = free.filter((v) => !graph(G).vertices[v].hexes.some((h) => inland.includes(h)));
   return coast.length ? coast : free;
 }
 

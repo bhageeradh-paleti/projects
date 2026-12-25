@@ -55,8 +55,8 @@ export function checkInvariants(G: GameState) {
   const cards = G.devDeck.length + Object.values(G.players).reduce((s, x) => s + x.dev!.length, 0);
   expect(G.devDeckCount).toBe(G.devDeck.length);
   expect(G.seen === null).toBe(!G.house.hiddenMap);
-  // nobody builds on, or stands on, a tile that is still hidden
-  if (G.seen) for (const h of [G.robber, ...Object.keys(G.buildings).flatMap((v) => graphOf(G.board).vertices[v].hexes)]) expect(G.seen).toContain(h);
+  // whatever a road or building touches is uncovered, and the Bandit never stands on a hidden tile
+  if (G.seen) for (const h of [G.robber, ...[...Object.keys(G.buildings), ...Object.keys(G.roads).flatMap((e) => e.split('|'))].flatMap((v) => graphOf(G.board).vertices[v].hexes)]) expect(G.seen).toContain(h);
   if (G.house.rounds) expect(G.round).toBeLessThanOrEqual(G.house.rounds + (G.winner ? 1 : 0));
   expect(cards).toBeLessThanOrEqual(p.devCards.reduce((s, c) => s + scaled(c.count, Object.keys(G.players).length), 0));
   for (const pid of G.order) {

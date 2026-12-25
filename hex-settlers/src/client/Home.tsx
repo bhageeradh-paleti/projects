@@ -115,7 +115,7 @@ export function Home() {
                   data={[{ value: '0', label: 'When someone reaches the points' }, ...[8, 12, 16, 20].map((r) => ({ value: String(r), label: `After ${r} rounds at the latest` }))]}
                   description={house.rounds ? 'Then the most points win. Everyone gets the same number of turns.' : undefined} />
                 <Switch label="Hidden map" checked={house.hiddenMap} onChange={(e) => rule('hiddenMap')(e.currentTarget.checked)}
-                  description={inland.length ? 'Everyone starts on the coast. Build next to a hidden tile to uncover it and take a card from it.' : 'This map is all coast, so nothing would be hidden.'} />
+                  description={inland.length ? 'Everyone starts on the coast. Reach a hidden tile with a road to uncover it and take a card from it.' : 'This map is all coast, so nothing would be hidden.'} />
                 <Switch label="Teams of two" checked={house.teams} disabled={!canTeam(n)} onChange={(e) => { rule('teams')(e.currentTarget.checked); setVp(null); }}
                   description={canTeam(n) ? "Partners add up their points and see each other's cards. Pick partners in the waiting room." : 'For 4, 6 or 8 players.'} />
               </fieldset>

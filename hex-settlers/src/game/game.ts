@@ -102,7 +102,7 @@ function oneFromEach(G: GameState, pid: PID, hexes: string[]): Bundle {
   return gain;
 }
 
-/** Uncovers the hidden tiles round these corners. Whoever does it gets a card from each, but not for a first village. */
+/** Uncovers the hidden tiles round these corners. Whoever does it gets a card from each, but not during setup. */
 function uncover(G: GameState, pid: PID, corners: string[]) {
   const found = [...new Set(corners.flatMap((v) => graph(G).vertices[v].hexes))].filter((h) => G.seen && !G.seen.includes(h));
   if (!found.length) return;
@@ -130,7 +130,8 @@ function doSetupVillage(G: GameState, pid: PID, v: string) {
 function doSetupRoad(G: GameState, pid: PID, e: string) {
   G.roads[e] = pid;
   G.lastVillage = null;
-  log(G, pid, 'placed a road', { k: 'build', piece: 'road', at: e }); // uncovers nothing: that starts with the game
+  log(G, pid, 'placed a road', { k: 'build', piece: 'road', at: e });
+  uncover(G, pid, e.split('|'));
   G.setupIndex++;
   nextSetup(G);
 }

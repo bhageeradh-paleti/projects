@@ -163,17 +163,36 @@ describe('ways to play', () => {
       checkInvariants(G);
     });
 
-    it('everyone lands on the coast, so nothing is uncovered before play begins', () => {
+    it('everyone starts on the coast, and a first road that reaches a hidden tile uncovers it, without a bonus', () => {
       for (const [n, map] of [[4, classic], [6, BUILTIN_MAPS[2]], [8, BUILTIN_MAPS[3]]] as const) {
-        const { G, call, random } = newGame(n, 3, map, 'base', { hiddenMap: true });
-        const before = [...G.seen!];
+        const { G, call } = newGame(n, 3, map, 'base', { hiddenMap: true });
         const g = graphOf(G.board);
-        expect(legalSetupVillages(G).every((v) => g.vertices[v].hexes.every((h) => before.includes(h)))).toBe(true);
-        const inland = Object.keys(g.vertices).find((v) => g.vertices[v].hexes.some((h) => !before.includes(h)))!;
-        expect(call('placeSetupVillage', G.turn, inland)).toBe(INVALID_MOVE);
-        setupAll(G, call, random);
-        expect(G.step).toBe('roll');
-        expect(G.seen).toEqual(before);
+        const inland = inlandHexes(map.hexes);
+        const touches = (e: string) => [g.edges[e].a, g.edges[e].b].flatMap((v) => g.vertices[v].hexes).filter((h) => !G.seen!.includes(h));
+        let revealed = 0;
+        while (G.step.startsWith('place')) {
+          if (G.step === 'place-village') {
+            const spots = legalSetupVillages(G);
+            expect(spots.some((v) => g.vertices[v].hexes.some((h) => inland.includes(h)))).toBe(false); // not even next to an uncovered one
+            const seen = [...G.seen!];
+            expect(call('placeSetupVillage', G.turn, spots[0])).not.toBe(INVALID_MOVE);
+            expect(G.seen).toEqual(seen);
+            continue;
+          }
+          const p = G.turn;
+          const cards = { ...G.players[p].hand! };
+          const e = legalSetupRoads(G).find((x) => touches(x).length) ?? legalSetupRoads(G)[0];
+          const due = [...new Set(touches(e))];
+          call('placeSetupRoad', p, e);
+          for (const h of due) expect(G.seen).toContain(h);
+          const ev = G.log.findLast((x) => x.ev?.k === 'reveal')?.ev;
+          if (due.length) expect(ev).toEqual({ k: 'reveal', hexes: due, cards: {} });
+          expect(G.players[p].hand).toEqual(cards);
+          revealed += due.length;
+        }
+        expect(revealed).toBeGreaterThan(0);
+        expect(hidden(G).length).toBeGreaterThan(0);
+        checkInvariants(G);
       }
     });
 
