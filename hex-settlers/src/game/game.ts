@@ -3,11 +3,11 @@
 // players can act at once (discards, trade replies) without juggling stages.
 import type { Game, Ctx } from 'boardgame.io';
 import { ActivePlayers, INVALID_MOVE } from 'boardgame.io/core';
-import { MAX_PLAYERS, resolveMap, roomError, validateMap } from './maps';
+import { inlandHexes, MAX_PLAYERS, resolveMap, roomError, shuffleHexes, validateMap } from './maps';
 import { PACKS, packOf } from './packs';
 import {
-  canBuildAnything, cantBuild, cleanBundle, count, graph, handSize, harborRatios, has, legalRoads, legalSetupRoads, legalSetupVillages,
-  legalTowns, legalVillages, move, pack, reassignArmy, robberHexes, robberVictims, scaled, setupPlayer, standardRules, stepSeconds, totalVP, updateLargestArmy, updateLongestRoad,
+  canBuildAnything, canTeam, cantBuild, cleanBundle, count, graph, handSize, harborRatios, has, legalRoads, legalSetupRoads, legalSetupVillages,
+  legalTowns, legalVillages, maxTarget, move, pack, pips, reassignArmy, robberHexes, robberVictims, sameTeam, scaled, score, setupPlayer, standardRules, standardTarget, stepSeconds, totalVP, updateLargestArmy, updateLongestRoad,
   validRules,
 } from './rules';
 import type { Bundle, CardApi, GameEvent, GameState, PID, PlayerState, SetupData, TradeResponse } from './types';
@@ -47,18 +47,24 @@ function stealRandom(G: GameState, from: PID, to: PID, n: number, random: Random
 function checkWin(G: GameState) {
   if (G.winner || !['roll', 'main', 'robber', 'discard', 'build'].includes(G.step)) return;
   // whoever is playing comes first, if their move takes two players there at once
-  const winner = [G.turn, ...G.order].find((p) => totalVP(G, p) >= G.vpTarget);
-  if (winner) win(G, winner);
+  const first = [G.turn, ...G.order].find((p) => score(G, p) >= G.vpTarget);
+  if (first) win(G, G.order.filter((p) => sameTeam(G, p, first)));
+  else if (G.house.rounds && G.round > G.house.rounds) {
+    const best = Math.max(...G.order.map((p) => score(G, p)));
+    win(G, G.order.filter((p) => score(G, p) === best));
+  }
 }
 
-function win(G: GameState, winner: PID) {
+function win(G: GameState, winners: PID[]) {
   chargeTime(G);
+  G.winners = winners;
+  const winner = winners.includes(G.turn) ? G.turn : winners[0];
   G.winner = winner;
   G.turn = winner; // the screens show whose turn it is as the winner
   G.step = 'over';
   G.trade = null;
   G.deadline = null;
-  log(G, winner, `wins with ${totalVP(G, winner)} points!`, { k: 'win' });
+  for (const p of winners) log(G, p, `wins with ${score(G, p)}${G.teams ? ' team' : ''} points!`, p === winner ? { k: 'win' } : undefined);
 }
 
 /** Adds the time since the clock last started to whoever's turn it is. */
@@ -84,18 +90,38 @@ function rescore(G: GameState, update: () => void) {
 }
 
 // ---------- actions (called after validation, also by autoplay) ----------
+/** One card from each of these hexes, as far as the bank has them. */
+function oneFromEach(G: GameState, pid: PID, hexes: string[]): Bundle {
+  const p = pack(G);
+  const gain: Bundle = {};
+  for (const id of hexes) {
+    const res = p.terrains.find((t) => t.id === G.board.hexes.find((h) => h.id === id)!.terrain)?.produces;
+    if (res && G.bank[res] > (gain[res] ?? 0)) gain[res] = (gain[res] ?? 0) + 1;
+  }
+  move(G.bank, hand(G, pid), gain);
+  return gain;
+}
+
+/** Uncovers the hidden tiles round these corners. Whoever does it gets a card from each. */
+function uncover(G: GameState, pid: PID, corners: string[]) {
+  const found = [...new Set(corners.flatMap((v) => graph(G).vertices[v].hexes))].filter((h) => G.seen && !G.seen.includes(h));
+  if (!found.length) return;
+  G.seen!.push(...found);
+  const names = found.map((id) => {
+    const h = G.board.hexes.find((x) => x.id === id)!;
+    return `${pack(G).terrains.find((t) => t.id === h.terrain)!.name}${h.number ? ` ${h.number}` : ''}`;
+  });
+  const cards = oneFromEach(G, pid, found);
+  log(G, pid, `uncovered ${names.join(', ')}${count(cards) ? ` and got ${fmtBundle(G, cards)}` : ''}`, { k: 'reveal', hexes: found, cards });
+}
+
 function doSetupVillage(G: GameState, pid: PID, v: string) {
   G.buildings[v] = { owner: pid, kind: 'village' };
   G.lastVillage = v;
   log(G, pid, 'placed a village', { k: 'build', piece: 'village', at: v });
+  uncover(G, pid, [v]);
   if (G.setupIndex >= G.order.length) {
-    const p = pack(G);
-    const gain: Bundle = {};
-    for (const hid of graph(G).vertices[v].hexes) {
-      const res = p.terrains.find((t) => t.id === G.board.hexes.find((h) => h.id === hid)!.terrain)?.produces;
-      if (res && G.bank[res] > (gain[res] ?? 0)) gain[res] = (gain[res] ?? 0) + 1;
-    }
-    move(G.bank, hand(G, pid), gain);
+    const gain = oneFromEach(G, pid, graph(G).vertices[v].hexes);
     if (count(gain)) log(G, pid, `got ${fmtBundle(G, gain)}`, { k: 'gain', cards: gain });
   }
   G.step = 'place-road';
@@ -105,6 +131,7 @@ function doSetupRoad(G: GameState, pid: PID, e: string) {
   G.roads[e] = pid;
   G.lastVillage = null;
   log(G, pid, 'placed a road', { k: 'build', piece: 'road', at: e });
+  uncover(G, pid, e.split('|'));
   G.setupIndex++;
   nextSetup(G);
 }
@@ -113,6 +140,7 @@ function nextSetup(G: GameState) {
   if (G.setupIndex === G.order.length * 2) {
     G.turn = G.order[0];
     G.turnNo = 1;
+    G.round = 1;
     G.step = 'roll';
     startClock(G);
     log(G, undefined, 'Setup finished. Let the game begin!');
@@ -134,7 +162,7 @@ function produce(G: GameState, sum: number) {
       const b = G.buildings[v];
       if (!b || !G.order.includes(b.owner)) continue;
       const n = p.pieces[b.kind].produce ?? 1;
-      G.stats!.players[b.owner].due += (n * (6 - Math.abs(h.number - 7))) / 36;
+      G.stats!.players[b.owner].due += (n * pips(h.number)) / 36;
       if (h.number === sum) (owed[b.owner] ??= {})[res] = (owed[b.owner][res] ?? 0) + n;
     }
   }
@@ -155,7 +183,7 @@ function produce(G: GameState, sum: number) {
 }
 
 function doRoll(G: GameState, random: Random) {
-  const quiet = G.turnNo <= G.house.quietRounds * G.order.length;
+  const quiet = G.round <= G.house.quietRounds;
   let d: [number, number];
   do d = [random.D6(), random.D6()]; while (quiet && d[0] + d[1] === 7);
   G.dice = d;
@@ -200,7 +228,7 @@ function doRobber(G: GameState, pid: PID, hex: string, victim: PID | undefined, 
   G.step = G.resumeStep;
 }
 
-/** Ends a turn, or one player's building between turns, and moves on to whoever is next. */
+/** Ends a turn, or one player's building between turns, and moves on to whoever is next. Follow it with checkWin: that may have been the last round. */
 function doEndTurn(G: GameState) {
   chargeTime(G);
   G.skipping = null;
@@ -222,13 +250,14 @@ function doEndTurn(G: GameState) {
   G.turn = queue[0];
   G.turnNo++;
   G.step = 'roll';
+  if (G.turn === G.order[0] && ++G.round === G.house.rounds) log(G, undefined, 'Last round!');
   startClock(G);
 }
 
 /** After building something: a win, or the end of building between turns once nothing more can be built. */
 function afterBuild(G: GameState) {
   checkWin(G);
-  if (G.step === 'build' && !canBuildAnything(G, G.turn)) doEndTurn(G);
+  if (G.step === 'build' && !canBuildAnything(G, G.turn)) { doEndTurn(G); checkWin(G); }
 }
 
 function randomDiscard(G: GameState, pid: PID, random: Random) {
@@ -254,7 +283,7 @@ function forceAdvance(G: GameState, t: PID, random: Random) {
     else if (G.step === 'robber') {
       const hex = pick(robberHexes(G), random);
       doRobber(G, t, hex, pick(robberVictims(G, hex, t), random), random);
-    } else if (G.step === 'main' || G.step === 'build') { doEndTurn(G); return; }
+    } else if (G.step === 'main' || G.step === 'build') { doEndTurn(G); checkWin(G); return; }
     else { G.skipping = t; return; } // the others must discard first
   }
 }
@@ -292,7 +321,7 @@ function doKick(G: GameState, t: PID, random: Random) {
     updateLongestRoad(G);
     if (G.largestArmy.holder === t) reassignArmy(G);
   });
-  if (G.order.length === 1) win(G, G.order[0]);
+  if (G.order.every((p) => sameTeam(G, p, G.order[0]))) win(G, G.order);
   else { checkWin(G); finishSkip(G, random); }
 }
 
@@ -303,7 +332,7 @@ function cardApi(G: GameState, pid: PID, random: Random): CardApi {
     takeFromAll: (r) => {
       let n = 0;
       for (const p of G.order) {
-        if (p === pid) continue;
+        if (sameTeam(G, p, pid)) continue;
         const k = hand(G, p)[r] ?? 0;
         if (k) move(hand(G, p), hand(G, pid), { [r]: k });
         G.stats!.players[p].robbed += k;
@@ -329,7 +358,18 @@ export const moves = {
     if (G.step !== 'lobby' || playerID !== G.host) return INVALID_MOVE;
     if (!Array.isArray(seats) || new Set(seats).size !== seats.length || seats.length < 2) return INVALID_MOVE;
     if (!seats.includes(G.host) || seats.some((s) => !ctx.playOrder.includes(s) || G.out.includes(s))) return INVALID_MOVE;
+    if (G.teams && (seats.length < 4 || seats.some((s) => seats.filter((x) => sameTeam(G, s, x)).length !== 2))) return INVALID_MOVE;
     G.order = random.Shuffle(seats as PID[]);
+    // partners sit opposite each other: one of each team, then the others in the same order
+    if (G.teams) {
+      const firsts = G.order.filter((p, i) => G.order.findIndex((q) => sameTeam(G, p, q)) === i);
+      G.order = [...firsts, ...firsts.map((p) => G.order.find((q) => q !== p && sameTeam(G, p, q))!)];
+    }
+    if (G.house.hiddenMap) {
+      const hide = inlandHexes(G.board.hexes).filter((id) => id !== G.robber);
+      shuffleHexes(G.board.hexes, hide, random);
+      G.seen = G.board.hexes.map((h) => h.id).filter((id) => !hide.includes(id));
+    }
     const resources = pack(G).resources.map((r) => r.id);
     const size = (n: number) => scaled(n, G.order.length);
     G.bank = Object.fromEntries(resources.map((r) => [r, size(pack(G).rules.bankPerResource)]));
@@ -345,6 +385,13 @@ export const moves = {
     G.turn = G.order[0];
     G.step = 'place-village';
     log(G, undefined, 'Game started. Place your first village and road.');
+  },
+
+  /** In the waiting room: be partners with this player. Whoever was my partner joins theirs. */
+  partner({ G, ctx, playerID }: MoveCtx, target: PID) {
+    if (G.step !== 'lobby' || !G.teams || ![playerID, target].every((p) => ctx.playOrder.includes(p)) || sameTeam(G, playerID, target)) return INVALID_MOVE;
+    const old = ctx.playOrder.find((p) => p !== playerID && sameTeam(G, p, playerID))!;
+    [G.teams[old], G.teams[target]] = [G.teams[target], G.teams[old]];
   },
 
   placeSetupVillage({ G, playerID }: MoveCtx, v: string) {
@@ -385,6 +432,7 @@ export const moves = {
     else move(hand(G, playerID), G.bank, pack(G).pieces.road.cost);
     G.roads[e] = playerID;
     log(G, playerID, `built a ${pack(G).pieces.road.name.toLowerCase()}`, { k: 'build', piece: 'road', at: e });
+    uncover(G, playerID, e.split('|'));
     rescore(G, () => updateLongestRoad(G));
     afterBuild(G);
   },
@@ -430,7 +478,7 @@ export const moves = {
       pr.type === 'none' ? true
       : pr.type === 'resource' ? typeof choice === 'string' && res.has(choice)
       : pr.type === 'resources' ? Array.isArray(choice) && choice.length === pr.count && choice.every((c) => res.has(c))
-      : typeof choice === 'string' && choice !== playerID && G.order.includes(choice);
+      : typeof choice === 'string' && G.order.includes(choice) && !sameTeam(G, choice, playerID);
     if (!ok) return INVALID_MOVE;
     const before = [...G.log];
     log(G, playerID, `played ${def.name}`, { k: 'play', card: cardId });
@@ -504,6 +552,7 @@ export const moves = {
   endTurn({ G, playerID }: MoveCtx) {
     if (!isTurn(G, playerID, 'main', 'build')) return INVALID_MOVE;
     doEndTurn(G);
+    checkWin(G);
   },
 
   /** Ask for (or give up) a go at building once this turn ends. */
@@ -560,8 +609,11 @@ export function validateSetupData(data: SetupData | undefined, numPlayers: numbe
   if (!data || typeof data !== 'object') return 'Missing setup data';
   if (!PACKS[data.packId]) return 'Unknown content pack';
   if (numPlayers < 2 || numPlayers > MAX_PLAYERS) return `2 to ${MAX_PLAYERS} players`;
-  if (data.vpTarget !== undefined && (!Number.isInteger(data.vpTarget) || data.vpTarget < 3 || data.vpTarget > 20)) return 'Victory target must be 3–20';
+  if (data.vpTarget !== undefined && (!Number.isInteger(data.vpTarget) || data.vpTarget < 3 || data.vpTarget > maxTarget(data.rules?.teams))) return 'Victory target must be 3–20, or up to 30 for teams';
   if (data.rules !== undefined && !validRules(data.rules)) return 'Unknown or invalid house rules';
+  if (data.rules?.teams && !canTeam(numPlayers)) return 'Teams of two need 4, 6 or 8 players';
+  const seats = Array.from({ length: numPlayers }, (_, i) => String(i));
+  if (data.partners !== undefined && (!Array.isArray(data.partners) || data.partners.length !== numPlayers || !seats.every((s) => data.partners!.includes(s)))) return 'Invalid teams';
   const v = validateMap(data.map, PACKS[data.packId]);
   if (v.errors.length) return `Invalid map: ${v.errors[0]}`;
   return roomError(data.map, numPlayers);
@@ -572,13 +624,15 @@ export function createState(data: SetupData, random: Random): GameState {
   const { board, robber } = resolveMap(data.map, p, random);
   return {
     packId: p.id,
-    vpTarget: data.vpTarget ?? p.rules.victoryTarget,
+    vpTarget: data.vpTarget ?? standardTarget(p, data.rules?.teams),
     house: { ...standardRules(p), ...data.rules },
     board,
     robber,
+    seen: null, // set at the start, when the hidden tiles are shuffled
     host: '0',
     order: [],
     out: [],
+    teams: data.rules?.teams ? Object.fromEntries((data.partners ?? Array.from({ length: MAX_PLAYERS }, (_, i) => String(i))).map((seat, i) => [seat, i >> 1])) : null,
     players: {},
     bank: {}, // filled at the start, when the number of players is known
     devDeck: [],
@@ -588,6 +642,7 @@ export function createState(data: SetupData, random: Random): GameState {
     step: 'lobby',
     turn: '0',
     turnNo: 0,
+    round: 0,
     setupIndex: 0,
     lastVillage: null,
     dice: null,
@@ -607,19 +662,23 @@ export function createState(data: SetupData, random: Random): GameState {
     log: [{ n: 0, text: 'Waiting for players to join…' }],
     stats: null, // counted from the start
     winner: null,
+    winners: [],
   };
 }
 
-/** What one player may see: other hands and dev cards become counts; the deck is hidden. */
+/** What one player may see: hands and dev cards become counts, except their own and their partner's; the deck and undiscovered tiles are hidden. */
 export function playerView(G: GameState, playerID: PID | null | undefined): GameState {
   const players: Record<PID, PlayerState> = {};
+  const mine = (p: PID) => p === playerID || (!!playerID && G.order.includes(playerID) && sameTeam(G, p, playerID));
   for (const [p, s] of Object.entries(G.players)) {
     const handCount = s.hand ? count(s.hand) : s.handCount;
     const devCount = s.dev ? s.dev.length : s.devCount;
-    players[p] = p === playerID ? { ...s, handCount, devCount }
+    players[p] = mine(p) ? { ...s, handCount, devCount }
       : { ...s, hand: null, dev: null, handCount, devCount, hiddenVP: G.winner ? s.hiddenVP : 0 };
   }
-  return { ...G, players, devDeck: [], stats: G.winner ? G.stats : null, now: Date.now() };
+  const covered = (id: string) => !!G.seen && !G.winner && !G.seen.includes(id);
+  const board = { ...G.board, hexes: G.board.hexes.map((h) => (covered(h.id) ? { ...h, terrain: 'hidden', number: null } : h)) };
+  return { ...G, board, players, devDeck: [], stats: G.winner ? G.stats : null, now: Date.now() };
 }
 
 export const HexSettlers: Game<GameState, Record<string, unknown>, SetupData> = {

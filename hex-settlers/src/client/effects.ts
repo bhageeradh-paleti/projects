@@ -139,13 +139,13 @@ function confetti() {
   }
 }
 
-/** Where the cards for `r` come from: tiles with the rolled number, or the ones round a village just placed. */
-function sources(G: GameState, pid: PID, r: string, rolled: boolean): Element[] {
+/** Where the cards for `r` come from: tiles just uncovered, tiles with the rolled number, or the ones round a village just placed. */
+function sources(G: GameState, pid: PID, r: string, rolled: boolean, found?: string[]): Element[] {
   const corners = graphOf(G.board).hexCorners;
   const sum = G.dice ? G.dice[0] + G.dice[1] : 0;
   const terrains = new Set(pack(G).terrains.filter((t) => t.produces === r).map((t) => t.id));
   return G.board.hexes
-    .filter((h) => terrains.has(h.terrain) && (rolled
+    .filter((h) => terrains.has(h.terrain) && (found ? found.includes(h.id) : rolled
       ? h.number === sum && h.id !== G.robber && corners[h.id].some((v) => G.buildings[v]?.owner === pid)
       : corners[h.id].some((v) => v === G.lastVillage)))
     .map((h) => byData('hex', h.id))
@@ -176,13 +176,18 @@ export function playEvents(prev: GameState, G: GameState, me: PID, fresh: LogEnt
           void move(byData('hex', h.id), [{ transform: 'none', filter: 'none' }, { transform: 'translateY(-7px) scale(1.06)', filter: 'brightness(1.22) saturate(1.15)', offset: 0.3 }, { transform: 'none', filter: 'none' }], 1100);
         }
         break;
+      case 'reveal':
+        play('reveal', volume);
+        for (const id of ev.hexes) void move(byData('hex', id), [{ transform: 'scale(0, 1.12)', filter: 'brightness(2)' }, { transform: 'scale(1.08)', filter: 'brightness(1.4)', offset: 0.6 }, { transform: 'none', filter: 'none' }], 520);
+        // falls through: the finder's cards come off those tiles
       case 'gain': {
         const cards = Object.entries(ev.cards).flatMap(([r, n]) => Array<string>(n).fill(r));
         const holding = pid === me && !calm();
         if (holding) hold(ev.cards);
+        const found = ev.k === 'reveal' ? ev.hexes : undefined;
         cards.forEach((r, i) => {
-          const from = sources(G, pid, r, rolled);
-          void fly(from[i % from.length] ?? board, seat(pid, r), r, { delay: 180 + i * 130 }).then(() => {
+          const from = sources(G, pid, r, rolled, found);
+          void fly(from[i % from.length] ?? board, seat(pid, r), r, { delay: (found ? 480 : 180) + i * 130 }).then(() => {
             if (holding) hold({ [r]: -1 });
             play('gain', volume, i);
           });

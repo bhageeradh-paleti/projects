@@ -3,7 +3,7 @@ import { graphOf, parseHex, vertexPx } from '../game/hex';
 import type { GameState } from '../game/types';
 import { boundsOf, Building, edgePath, HarborMark, HexTile, hexPoints, Island, Road, Robber, S, usePanZoom, Waves, ZoomControls } from './svg';
 
-export interface Targets { vertices?: string[]; edges?: string[]; hexes?: string[] }
+export interface Targets { vertices?: string[]; good?: string[]; edges?: string[]; hexes?: string[] }
 
 export function Board({ G, targets, onVertex, onEdge, onHex, color }: {
   G: GameState;
@@ -17,7 +17,8 @@ export function Board({ G, targets, onVertex, onEdge, onHex, color }: {
   const bounds = useMemo(() => boundsOf(G.board.hexes), [G.board.key]); // eslint-disable-line react-hooks/exhaustive-deps
   const pz = usePanZoom(bounds);
   const [rq, rr] = parseHex(G.robber);
-  // the board itself never changes during a game, so moves don't redraw it
+  // the board itself only changes when a hidden tile is uncovered, so other moves don't redraw it
+  const covered = G.board.hexes.filter((h) => h.terrain === 'hidden').length;
   const scenery = useMemo(() => (
     <>
       <Waves box={bounds} />
@@ -25,7 +26,7 @@ export function Board({ G, targets, onVertex, onEdge, onHex, color }: {
       {G.board.harbors.map((h, i) => <HarborMark key={i} {...h} />)}
       {G.board.hexes.map((h) => <HexTile key={h.id} q={h.q} r={h.r} terrain={h.terrain} number={h.number} />)}
     </>
-  ), [bounds]); // eslint-disable-line react-hooks/exhaustive-deps
+  ), [bounds, covered]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className="board-wrap">
@@ -56,6 +57,7 @@ export function Board({ G, targets, onVertex, onEdge, onHex, color }: {
           return (
             <g key={v} className="target-vertex" onClick={() => onVertex?.(v)} style={{ ['--c' as string]: color }}>
               <circle cx={x} cy={y} r={18} className="hit" />
+              {targets.good?.includes(v) && <circle cx={x} cy={y} r={16} className="good" />}
               <circle cx={x} cy={y} r={9} className="mark" />
             </g>
           );

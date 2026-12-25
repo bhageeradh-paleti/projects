@@ -107,6 +107,9 @@ export interface HouseRules {
   quietRounds: number; // 7s are rolled again in this many first rounds
   sparingBandit: boolean; // keeps away from players with 2 points or fewer
   buildBetween: boolean; // others may ask to build after each turn
+  rounds: number; // the game ends after this many rounds; 0 = only when someone reaches the target
+  hiddenMap: boolean; // inland tiles stay hidden until someone builds next to them
+  teams: boolean; // partners add up their points
 }
 
 export type TradeResponse =
@@ -128,6 +131,7 @@ export type GameEvent =
   | { k: 'play'; card: string }
   | { k: 'trade'; with?: PID; give: Bundle; get: Bundle }
   | { k: 'award'; award: 'road' | 'army' }
+  | { k: 'reveal'; hexes: string[]; cards: Bundle } // hidden tiles uncovered, and what the finder got from them
   | { k: 'note' } // about the player's seat: skipped, out of time, kicked, host now
   | { k: 'win' };
 
@@ -151,9 +155,11 @@ export interface GameState {
   house: HouseRules;
   board: Board;
   robber: string; // hex id
+  seen: string[] | null; // with a hidden map: the hexes everyone can see. The rest have terrain 'hidden' in player views
   host: PID; // may start the game, skip and kick
   order: PID[]; // seated players in turn order; a kicked player leaves it but keeps their pieces
   out: PID[]; // kicked players
+  teams: Record<PID, number> | null; // which team each seat is on, if there are teams
   players: Record<PID, PlayerState>;
   bank: Bundle;
   devDeck: string[]; // emptied (length kept in devDeckCount) in player views
@@ -163,6 +169,7 @@ export interface GameState {
   step: Step;
   turn: PID; // active player
   turnNo: number;
+  round: number; // one round is a turn for everybody
   setupIndex: number;
   lastVillage: string | null; // setup: the road must touch it
   dice: [number, number] | null;
@@ -182,7 +189,8 @@ export interface GameState {
   tradeSeq: number;
   log: LogEntry[];
   stats: Stats | null; // null in player views until the game is over
-  winner: PID | null;
+  winner: PID | null; // set once the game is over: one of the winners
+  winners: PID[]; // a whole team, or everyone who shares a tie
 }
 
-export interface SetupData { packId: string; map: MapDef; vpTarget?: number; rules?: Partial<HouseRules> }
+export interface SetupData { packId: string; map: MapDef; vpTarget?: number; rules?: Partial<HouseRules>; partners?: PID[] } // partners: every seat, two by two

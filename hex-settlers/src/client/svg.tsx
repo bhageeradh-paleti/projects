@@ -1,6 +1,7 @@
 // SVG building blocks shared by the game board, the editor and map previews.
 import { useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from 'react';
 import { CORNERS, DIRS, hexPx, sideEdge, vertexPx } from '../game/hex';
+import { pips } from '../game/rules';
 import { SYMBOLS, TILE_BOX } from './art';
 import { isDrawn, isImage, look, player } from './theme';
 
@@ -21,8 +22,6 @@ function SvgIcon({ id, y, size }: { id: string; y: number; size: number }) {
   if (isDrawn(icon)) return <use href={`#art-${icon}`} {...box} />;
   return <text y={y} fontSize={size * 0.8} fontWeight={800} textAnchor="middle" dominantBaseline="central" fill="var(--on-card)">{icon}</text>;
 }
-
-export const pips = (n: number) => 6 - Math.abs(7 - n);
 
 function NumberToken({ n }: { n: number | 'random' }) {
   const ink = n === 6 || n === 8 ? 'var(--hot)' : 'var(--on-card)';
